@@ -13,7 +13,10 @@
     * 残差能量基线（相对能量的分母）；
     * 运动相干性阈值：``max(MP 噪声底, 空车相干分布 p25 + 5.5×MAD)``。
       噪声底按实际载波数与相干窗长推导，不再设硬封顶。
-呼吸支路依赖 8 s ACF，不使用这份基线。
+    * ḡ 主判据阈值（``g_level_threshold`` / ``g_dispersion_threshold``）与
+      呼吸支路的空车零分布（``breath_null``）——由 :func:`calibrate_from_empty_wavs`
+      用**多段**空车录音自动选点，见该函数说明。
+呼吸支路依赖 8 s ACF，但实采数据上空舱同样会给出“有效呼吸峰”，因此需要零分布门。
 
 产物路径：``data/calibration/empty_cabin.json``（不入库）。基线按载波数区分，
 频带变化时不会误用旧基线；能量单位由 ``energy_unit`` 标记，绝对量纲的旧基线
@@ -29,7 +32,14 @@ from pathlib import Path
 import numpy as np
 
 from .channel import AcousticChannel
-from .config import BAND_CHOICES, CSI_FS, DetectorConfig, plan_band
+from .config import (
+    BAND_CHOICES,
+    CSI_FS,
+    G_DISPERSION_RULES,
+    G_LEVEL_RULES,
+    DetectorConfig,
+    plan_band,
+)
 from .dsp import coherence_noise_floor
 from .pipeline import SASPipeline
 from .scenarios import get_scenario
@@ -46,6 +56,351 @@ def _robust_threshold(values: list[float], factor: float, floor: float) -> tuple
     med = float(np.median(vals))
     mad = float(np.median(np.abs(vals - med))) * 1.4826
     return med, max(float(floor), med + factor * mad)
+
+
+# ---------------------------------------------------------------------------
+# 多段空车标定：自动选择 ḡ 工作点 + 呼吸零分布
+# ---------------------------------------------------------------------------
+
+def _rule_upper(values: list[np.ndarray], rule: str) -> float:
+    """空车分布的**上**侧阈值：max / pXX / med+k·MAD。"""
+    v = np.concatenate([np.asarray(x, dtype=float) for x in values if np.size(x)])
+    if v.size == 0:
+        return float("inf")
+    if rule == "max":
+        return float(v.max())
+    if rule.startswith("p"):
+        return float(np.percentile(v, float(rule[1:])))
+    k = float(rule.split("+", 1)[1])
+    med = float(np.median(v))
+    mad = float(np.median(np.abs(v - med))) * 1.4826
+    return float(med + k * (mad if mad > 1e-12 else 1e-12))
+
+
+def _rule_lower(values: list[np.ndarray], rule: str) -> float:
+    """空车分布的**下**侧阈值：none（不设门）/ med-k·MAD。"""
+    if rule == "none":
+        return float("-inf")
+    v = np.concatenate([np.asarray(x, dtype=float) for x in values if np.size(x)])
+    if v.size == 0:
+        return float("-inf")
+    k = float(rule.split("-", 1)[1])
+    med = float(np.median(v))
+    mad = float(np.median(np.abs(v - med))) * 1.4826
+    return float(med - k * (mad if mad > 1e-12 else 1e-12))
+
+
+def collect_frame_stats(
+    amp: np.ndarray,
+    times: np.ndarray,
+    csi_fs: float,
+    cfg: DetectorConfig | None = None,
+) -> dict:
+    """把一段 CSI 幅度序列跑过流水线，返回逐判决帧的标定统计量。
+
+    返回的数组长度一致（每个判决帧一个样本），供 :func:`select_gbar_operating_point`
+    与 :func:`build_profile_from_stats` 使用。
+    """
+    cfg = cfg or DetectorConfig()
+    pipe = SASPipeline(cfg, fs=float(csi_fs))
+    energy: list[float] = []
+    coherence: list[float] = []
+    g_level: list[float] = []
+    g_disp: list[float] = []
+    height: list[float] = []
+    prom: list[float] = []
+    conf: list[float] = []
+    ready: list[bool] = []
+    records: list[dict] = []
+    for t, a in zip(times, amp):
+        frame = pipe.step(float(t), a)
+        if frame is None:
+            continue
+        fe = frame["features"]
+        energy.append(float(fe["motion_energy"]))
+        coherence.append(float(fe["motion_coherence"]))
+        gl = fe.get("g_level")
+        if gl is not None:
+            g_level.append(float(gl))
+            g_disp.append(float(fe.get("g_dispersion", 0.0)))
+        height.append(float(fe.get("height") or 0.0))
+        prom.append(float(fe.get("prominence") or 0.0))
+        conf.append(float(fe.get("confidence") or 0.0))
+        ready.append(bool(fe.get("breath_ready")))
+        records.append({
+            "t": float(frame["t"]),
+            "motion": {
+                "energy": float(fe["motion_energy"]),
+                "coherence": float(fe["motion_coherence"]),
+                "coherence_floor": float(fe["coherence_floor"]),
+                "interference": bool(fe["interference"]),
+                "g_level": None if gl is None else float(gl),
+                "g_dispersion": float(fe.get("g_dispersion", 0.0)),
+            },
+            "peak": {
+                "valid": bool(fe.get("bpm_raw") is not None),
+                "bpm": fe.get("bpm_raw"),
+                "confidence": float(fe.get("confidence") or 0.0),
+                "height": float(fe.get("height") or 0.0),
+                "prominence": float(fe.get("prominence") or 0.0),
+                "lag_s": fe.get("lag_s"),
+            },
+        })
+    return {
+        "energy": np.asarray(energy, dtype=float),
+        "coherence": np.asarray(coherence, dtype=float),
+        "g_level": np.asarray(g_level, dtype=float),
+        "g_dispersion": np.asarray(g_disp, dtype=float),
+        "peak_height": np.asarray(height, dtype=float),
+        "peak_prominence": np.asarray(prom, dtype=float),
+        "peak_confidence": np.asarray(conf, dtype=float),
+        "breath_ready": np.asarray(ready, dtype=bool),
+        "records": records,
+        "carriers_used": int(pipe.carrier_mask.sum()) if pipe.carrier_mask is not None
+        else int(amp.shape[1]),
+        "frames": len(energy),
+    }
+
+
+def load_stats_from_wav(
+    wav_path: str | Path,
+    probe=None,
+    carriers=None,
+    hw_f_max: float | None = None,
+    cfg: DetectorConfig | None = None,
+    max_seconds: float | None = None,
+) -> tuple[dict, dict]:
+    """读取一段空车录音并返回 (逐帧统计, load_csi 的 meta)。"""
+    from .replay import load_csi
+
+    amp, times, meta = load_csi(
+        wav_path, probe=probe, carriers=carriers, hw_f_max=hw_f_max,
+        max_seconds=max_seconds,
+    )
+    stats = collect_frame_stats(amp, times, float(meta["csi_fs"]), cfg)
+    return stats, meta
+
+
+def _gbar_mask(stats: dict, th_g: float, th_disp: float) -> np.ndarray:
+    """标定阶段复现检测器的 ḡ 判据（长度与 g_level 对齐）。"""
+    g = stats["g_level"]
+    if g.size == 0:
+        return np.zeros(0, dtype=bool)
+    m = g > th_g
+    if np.isfinite(th_disp):
+        m = m & (stats["g_dispersion"] > th_disp)
+    return m
+
+
+def select_gbar_operating_point(
+    calib: list[dict],
+    cfg: DetectorConfig | None = None,
+) -> dict:
+    """在空车标定集内部做留一，选出「最灵敏且内部零误报」的 (ḡ 规则, 离散度规则)。
+
+    为什么需要自动选点：不同安装的录音电平、底噪与空车扰动结构差别很大
+    （buddy_detect 1203 三组的空车 ḡ 分布跨度从 0.33 到 0.80），固定分位数要么
+    在小标定集上被单个离群文件顶到天花板，要么在大标定集上被污染样本压得过松。
+    这里把「选哪个分位数」交给标定集自己决定：
+
+    * 候选按灵敏度从高到低排列（``med+1`` → ``max``；离散度门由弱到强）；
+    * 对每个候选做内部留一：把每个空车文件依次当作未知样本，用其余文件算阈值；
+    * 某个空车文件里超阈帧占比超过 ``calib_frame_fraction_limit`` 即记为污染；
+    * 允许的污染文件数为 ``len(calib) // calib_contaminated_divisor``
+      （标定集 <10 段时为 0）；
+    * 第一个满足条件的候选即被选中。
+
+    返回 dict：``g_rule`` / ``dispersion_rule`` / ``internal_contaminated`` /
+    ``allowed_contaminated`` / ``candidates_tried``。若没有任何候选满足内部判据，
+    返回最保守的组合（``max`` + 不设离散度门）并带上 ``fallback=True`` ——
+    绝不能因此把 ḡ 判据关掉。
+    """
+    cfg = cfg or DetectorConfig()
+    n = len(calib)
+    allowed = n // max(1, int(cfg.calib_contaminated_divisor))
+    small = n < int(cfg.calib_small_set_size)
+    limit = float(
+        cfg.calib_frame_fraction_limit_small if small else cfg.calib_frame_fraction_limit
+    )
+    g_rules = tuple(cfg.calib_small_set_g_rules) if small else tuple(cfg.calib_g_rules)
+    d_rules = (tuple(cfg.calib_small_set_dispersion_rules) if small
+               else tuple(cfg.calib_dispersion_rules))
+    tried = 0
+    for g_rule in g_rules:
+        for d_rule in d_rules:
+            tried += 1
+            contaminated = 0
+            for i in range(n):
+                others = [calib[j] for j in range(n) if j != i]
+                th_g = _rule_upper([o["g_level"] for o in others], g_rule)
+                th_d = _rule_lower([o["g_dispersion"] for o in others], d_rule)
+                frac = float(_gbar_mask(calib[i], th_g, th_d).mean()) if calib[i]["g_level"].size else 0.0
+                if frac > limit:
+                    contaminated += 1
+                    if contaminated > allowed:
+                        break
+            if contaminated <= allowed:
+                return {
+                    "g_rule": g_rule,
+                    "dispersion_rule": d_rule,
+                    "internal_contaminated": contaminated,
+                    "allowed_contaminated": allowed,
+                    "candidates_tried": tried,
+                    "frame_fraction_limit": limit,
+                }
+    # 没有候选满足内部判据时退回**最保守**的 ḡ 规则（max + 不设离散度门），
+    # 而不是把 ḡ 判据整个关掉 —— 关掉会退回「残差能量 / 背景」，那套量纲在
+    # 实采录音之间会漂移，比一个保守的 ḡ 阈值危险得多。
+    return {
+        "g_rule": g_rules[-1] if g_rules else "max",
+        "dispersion_rule": "none",
+        "internal_contaminated": None,
+        "allowed_contaminated": allowed,
+        "candidates_tried": tried,
+        "frame_fraction_limit": limit,
+        "fallback": True,
+    }
+
+
+def build_profile_from_stats(
+    calib: list[dict],
+    cfg: DetectorConfig | None = None,
+    hw_f_max: float | None = None,
+    duration_s: float | None = None,
+    extra: dict | None = None,
+    write: bool = True,
+) -> dict:
+    """由多段空车统计量生成基线（可选写盘）。
+
+    与 :func:`_build_profile` 的差别：额外包含 ḡ 主判据阈值与呼吸零分布门。
+    """
+    cfg = cfg or DetectorConfig()
+    if not calib:
+        raise ValueError("空车标定样本为空")
+    energies = np.concatenate([c["energy"] for c in calib if c["energy"].size])
+    coherences = np.concatenate([c["coherence"] for c in calib if c["coherence"].size])
+    if energies.size < 20:
+        raise ValueError("空车标定样本不足，请把采集时长延长到至少 3 s")
+
+    band = plan_band(hw_f_max)
+    med_e, _ = _robust_threshold(list(energies), 0.0, 1e-9)
+    baseline_energy = max(float(np.percentile(energies, 35)), 1e-9)
+    floor = coherence_noise_floor(
+        int(round(cfg.motion_coherence_window_s * CSI_FS)), band.n_carriers
+    )
+    med_c, coherence_threshold = _robust_threshold(list(coherences), 5.5, floor)
+    coh_spread = float(np.median(np.abs(coherences - med_c))) * 1.4826
+
+    choice = select_gbar_operating_point(calib, cfg)
+    profile = {
+        "profile": "empty_cabin",
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "duration_s": None if duration_s is None else round(float(duration_s), 2),
+        "samples": int(energies.size),
+        "files": len(calib),
+        "hw_f_max_hz": round(float(band.hw_f_max), 1),
+        "n_carriers": int(band.n_carriers),
+        "band": band.describe(),
+        "f_lo_hz": band.f_lo,
+        "f_hi_hz": band.f_hi,
+        "energy_unit": "relative",
+        "baseline_energy": baseline_energy,
+        "energy_median": med_e,
+        "coherence_median": med_c,
+        "coherence_spread": coh_spread,
+        "coherence_samples": int(round(cfg.motion_coherence_window_s * CSI_FS)),
+        "coherence_floor": round(float(floor), 4),
+        "coherence_threshold": round(float(coherence_threshold), 4),
+        "motion_threshold": cfg.motion_ratio_floor(),
+        "gbar_operating_point": choice,
+    }
+
+    if choice["g_rule"] is not None:
+        th_g = _rule_upper([c["g_level"] for c in calib], choice["g_rule"])
+        th_d = _rule_lower([c["g_dispersion"] for c in calib], choice["dispersion_rule"])
+        profile["g_level_threshold"] = th_g
+        # 「不设离散度门」用 null 表示，避免把 -Infinity 写进 JSON（前端与其它
+        # 解析器都不接受非标准字面量）。
+        profile["g_dispersion_threshold"] = th_d if np.isfinite(th_d) else None
+
+    # 呼吸零分布：只统计呼吸窗就绪的帧。
+    ready = np.concatenate([
+        c["peak_height"][c["breath_ready"]] for c in calib
+        if c["breath_ready"].size and c["breath_ready"].any()
+    ] or [np.zeros(0)])
+    if ready.size:
+        q = float(cfg.breath_null_quantile)
+        hs = np.concatenate([
+            c["peak_height"][c["breath_ready"]] for c in calib
+            if c["breath_ready"].size and c["breath_ready"].any()
+        ])
+        ps = np.concatenate([
+            c["peak_prominence"][c["breath_ready"]] for c in calib
+            if c["breath_ready"].size and c["breath_ready"].any()
+        ])
+        cs = np.concatenate([
+            c["peak_confidence"][c["breath_ready"]] for c in calib
+            if c["breath_ready"].size and c["breath_ready"].any()
+        ])
+        profile["breath_null"] = {
+            "source": "empty_cabin",
+            "quantile": q,
+            "samples": int(hs.size),
+            "height": float(max(cfg.breath_min_height, np.percentile(hs, q * 100))),
+            "prominence": float(max(cfg.breath_min_prominence, np.percentile(ps, q * 100))),
+            "confidence": float(max(cfg.breath_conf_threshold, np.percentile(cs, q * 100))),
+        }
+
+    if extra:
+        profile.update(extra)
+    if write:
+        CALIBRATION_DIR.mkdir(parents=True, exist_ok=True)
+        PROFILE_PATH.write_text(
+            json.dumps(profile, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    return profile
+
+
+def calibrate_from_empty_wavs(
+    wav_paths: list[str | Path],
+    probe=None,
+    carriers=None,
+    hw_f_max: float | None = None,
+    cfg: DetectorConfig | None = None,
+    write: bool = True,
+) -> dict:
+    """用**多段**空车录音标定：自动选 ḡ 工作点 + 生成呼吸零分布门。
+
+    单段标定（:func:`calibrate_empty_cabin_from_wav`）无法做内部留一，也就无法
+    判断阈值是否会被单个污染样本顶偏；因此 ḡ 主判据与呼吸零分布要求至少两段
+    互相独立的空车录音（建议 5 段以上，每段 ≥20 s）。
+    """
+    cfg = cfg or DetectorConfig()
+    paths = [Path(p) for p in wav_paths]
+    if len(paths) < 2:
+        raise ValueError("ḡ 主判据标定至少需要 2 段互相独立的空车录音")
+    calib: list[dict] = []
+    metas: list[dict] = []
+    for p in paths:
+        stats, meta = load_stats_from_wav(
+            p, probe=probe, carriers=carriers, hw_f_max=hw_f_max, cfg=cfg
+        )
+        calib.append(stats)
+        metas.append(meta)
+    duration = float(sum(m.get("duration_s", 0.0) for m in metas))
+    return build_profile_from_stats(
+        calib,
+        cfg=cfg,
+        hw_f_max=hw_f_max,
+        duration_s=duration,
+        extra={
+            "source": "wav",
+            "source_files": [p.name for p in paths],
+            "csi_fs": float(metas[0]["csi_fs"]),
+            "sync_ratio_min": round(min(float(m["sync"]["match_ratio"]) for m in metas), 2),
+        },
+        write=write,
+    )
 
 
 def _build_profile(
@@ -263,6 +618,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="用仿真 empty 场景生成基线（无实车硬件时自检用）")
     src.add_argument("--wav", metavar="WAV",
                      help="用真实空车录音生成基线（录音必须包含周期性 Kasami 探测音）")
+    src.add_argument("--wavs", nargs="+", metavar="WAV",
+                     help="用多段空车录音标定 ḡ 主判据与呼吸零分布（至少 2 段）")
     src.add_argument("--show", action="store_true", help="打印当前基线")
     src.add_argument("--clear", action="store_true", help="删除当前基线")
 
@@ -272,6 +629,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="从录音第几秒开始统计，默认 0 s；可用来跳过开关门瞬态")
     parser.add_argument("--hw-f-max", type=float, choices=BAND_CHOICES, default=None,
                         help="硬件频响 -3 dB 上限（Hz）；省略表示默认 20 kHz（24 载波）")
+    parser.add_argument("--probe", metavar="WAV", default=None,
+                        help="--wavs 时使用的探测音 WAV（录音里播放的那个）")
+    parser.add_argument("--probe-period", type=int, default=960,
+                        help="探测周期采样数（默认 960 = 20 ms）")
     args = parser.parse_args(argv)
 
     try:
@@ -290,6 +651,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.simulate:
             profile = calibrate_empty_cabin(
                 duration_s=args.seconds, hw_f_max=args.hw_f_max
+            )
+        elif args.wavs:
+            probe = None
+            carriers = None
+            if args.probe:
+                from .acceptance import probe_from_wav
+                from .audio import carrier_bins
+
+                probe = probe_from_wav(args.probe, args.probe_period, args.hw_f_max)
+                carriers = carrier_bins(probe)
+            profile = calibrate_from_empty_wavs(
+                args.wavs, probe=probe, carriers=carriers, hw_f_max=args.hw_f_max
             )
         else:
             profile = calibrate_empty_cabin_from_wav(

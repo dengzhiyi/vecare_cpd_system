@@ -42,6 +42,17 @@ class CPDDetector:
         self.coherence_threshold = 0.0
         self.coherence_floor = 0.0
         self.coherence_spread = 0.0
+        # ḡ 主判据（仅当标定基线给出阈值时启用；冷启动仍用残差能量 + 相干性）。
+        # 这些字段必须在 install_background 之前初始化，否则基线装好的阈值会被覆盖。
+        self.g_level_threshold: float | None = None
+        self.g_dispersion_threshold: float | None = None
+        self.g_level: float | None = None
+        self.g_dispersion: float = 0.0
+        # 呼吸支路的空车零分布门
+        self.breath_height_floor: float = 0.0
+        self.breath_prominence_floor: float = 0.0
+        self.breath_confidence_floor: float = 0.0
+        self.breath_null_source: str | None = None
         if background:
             self.install_background(0.0, background)
 
@@ -102,6 +113,19 @@ class CPDDetector:
             # 标定基线的运动门限是按当次载波数与灵敏度算的；不加载它，
             # 标定与冷启动就会用两套阈值，同一份数据得到不同结论。
             self.motion_threshold = float(profile["motion_threshold"])
+        # ḡ 主判据阈值：存在即启用（见 config 中 G_LEVEL_RULES 的说明）。
+        if profile.get("g_level_threshold") is not None:
+            self.g_level_threshold = float(profile["g_level_threshold"])
+            disp = profile.get("g_dispersion_threshold")
+            # null = 不设离散度门（基线里用 null 而不是 -Infinity，保证 JSON 合法）
+            self.g_dispersion_threshold = float("-inf") if disp is None else float(disp)
+        # 呼吸支路的空车零分布门。
+        if profile.get("breath_null") is not None:
+            null = profile["breath_null"]
+            self.breath_height_floor = float(null.get("height", 0.0))
+            self.breath_prominence_floor = float(null.get("prominence", 0.0))
+            self.breath_confidence_floor = float(null.get("confidence", 0.0))
+            self.breath_null_source = str(null.get("source", "empty_cabin"))
         self.background_source = "空车标定"
         self.calibrated = True
         if t > 0:
@@ -165,6 +189,9 @@ class CPDDetector:
         self.motion_coherence = coherence
         self.coherence_floor = max(self.coherence_floor, coherence_floor)
         self.interference = bool(motion.get("interference", False))
+        g_level = motion.get("g_level")
+        self.g_level = None if g_level is None else float(g_level)
+        self.g_dispersion = float(motion.get("g_dispersion", 0.0))
 
         if self.background_source == "冷启动自适应":
             self._update_background(t, energy, coherence, coherence_floor)
@@ -172,22 +199,41 @@ class CPDDetector:
         base = self.baseline_energy or max(energy, 1e-9)
         ratio = energy / base
         self.motion_ratio = ratio
+        # 标定基线给出 ḡ 阈值时，运动证据改由论文判据 ḡ 决定（配合载波离散度门），
+        # 残差能量比不再参与否决：实采录音之间的音量/底噪漂移会让「能量 / 背景」
+        # 失真（buddy_detect 实测条间漂移 80%），而 ḡ 是逐载波归一化量。
+        g_rule_installed = self.g_level_threshold is not None
+        use_g_rule = g_rule_installed and self.g_level is not None
         # 强噪声突发会让相对残差远超真实体动的物理上限。这不是长时 ACF 判据
         # （那条在真实语料上从未越过门控，且会把新生儿呼吸误标），而是一道
         # 独立的安全兜底：这类帧既不产生运动证据，也不进入呼吸判决。
-        self.implausible_energy = bool(ratio > self.cfg.motion_ratio_max)
-        interference_now = bool(self.interference or self.implausible_energy)
-        # 门限本身来自空车分布的低分位。若只要求“达到门限”，噪声尾巴和
-        # 真实运动会在边界上互相重叠（4 s 突发恰好能贴着门限停留 1.5 s）。
-        # 再抬高一个实测散布（MAD），使证据必须明显高于背景分布；散布是
-        # 标定/冷启动观测到的量，不是新写死的常数。
-        coherence_gate = max(self.coherence_floor, self.coherence_threshold) \
-            + self.coherence_spread
-        motion_det = bool(
-            not interference_now
-            and ratio > self.motion_threshold
-            and coherence > coherence_gate
+        self.implausible_energy = bool(
+            not g_rule_installed and ratio > self.cfg.motion_ratio_max
         )
+        interference_now = bool(self.interference or self.implausible_energy)
+        if g_rule_installed and self.g_level is None:
+            # ḡ 判据依赖 8 s 呼吸窗；窗未满的头几秒不产生运动证据。
+            # 绝不能在这几帧回退到「残差能量 / 背景」——那是另一套量纲，
+            # 实采录音之间的电平漂移会让它在空车上误触发。
+            motion_det = False
+        elif use_g_rule:
+            motion_det = bool(
+                not interference_now
+                and self.g_level > self.g_level_threshold
+                and self.g_dispersion > self.g_dispersion_threshold
+            )
+        else:
+            # 门限本身来自空车分布的低分位。若只要求“达到门限”，噪声尾巴和
+            # 真实运动会在边界上互相重叠（4 s 突发恰好能贴着门限停留 1.5 s）。
+            # 再抬高一个实测散布（MAD），使证据必须明显高于背景分布；散布是
+            # 标定/冷启动观测到的量，不是新写死的常数。
+            coherence_gate = max(self.coherence_floor, self.coherence_threshold) \
+                + self.coherence_spread
+            motion_det = bool(
+                not interference_now
+                and ratio > self.motion_threshold
+                and coherence > coherence_gate
+            )
 
         # 只有在身体静止时才去寻找呼吸（论文 §4.3）—— 但有一个例外。
         # “静止”是由 motion 通道推断的，而 motion 通道度量的是*相对于噪声底*
@@ -197,10 +243,30 @@ class CPDDetector:
         # 肢体碰撞与呼吸不同，不会留下稳定的周期性 ACF 峰，因此在运动被标记期间，
         # 只有当呼吸峰的 lag 与最近几次估计一致时才接受它。
         allow_breath = not motion_det or self._breath_lag_is_stable(breath)
+        peak_ok = bool(breath.get("valid"))
+        conf_floor = self.cfg.breath_conf_threshold
+        if peak_ok and self.breath_null_source is not None:
+            # 空车零分布门：实采数据上空舱同样会给出 16~18 BPM 的“有效呼吸峰”，
+            # 因此峰的 高度/突出度/置信度 必须高于空车分布（见 calibration）。
+            height = breath.get("height")
+            prom = breath.get("prominence")
+            if height is not None and float(height) < self.breath_height_floor:
+                peak_ok = False
+            if prom is not None and float(prom) < self.breath_prominence_floor:
+                peak_ok = False
+            conf_floor = max(conf_floor, self.breath_confidence_floor)
+        if peak_ok and self.g_level is not None and breath.get("height") is not None:
+            # 论文 §4.3：运动水平远大于峰时不可能是呼吸。
+            if self.g_level > self.cfg.breath_g_over_peak_max * float(breath["height"]):
+                peak_ok = False
+        if peak_ok and self.cfg.breath_require_lag_stability and breath.get("lag_s"):
+            # 真实呼吸的周期在相邻窗口之间稳定；噪声尖峰不会。
+            if not self._breath_lag_is_stable(breath):
+                peak_ok = False
         peak_valid = bool(
             allow_breath
-            and breath.get("valid")
-            and breath.get("confidence", 0) >= self.cfg.breath_conf_threshold
+            and peak_ok
+            and breath.get("confidence", 0) >= conf_floor
         )
         bpm = breath.get("bpm") if peak_valid else None
         conf = float(breath.get("confidence", 0.0)) if peak_valid else 0.0
@@ -383,6 +449,14 @@ class CPDDetector:
             "motion_ratio": round(float(self.motion_ratio), 3),
             "motion_detected": bool(self.motion_detected),
             "motion_coherence": round(float(self.motion_coherence), 3),
+            "g_level": None if self.g_level is None else round(float(self.g_level), 5),
+            "g_dispersion": round(float(self.g_dispersion), 4),
+            "g_level_threshold": None if self.g_level_threshold is None
+            else round(float(self.g_level_threshold), 5),
+            "g_dispersion_threshold": None if self.g_dispersion_threshold is None
+            else round(float(self.g_dispersion_threshold), 4),
+            "motion_rule": "gbar" if self.g_level_threshold is not None else "energy_ratio",
+            "breath_null_source": self.breath_null_source,
             "interference": bool(self.interference),
             "implausible_energy": bool(self.implausible_energy),
             "presence": self.presence,

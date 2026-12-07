@@ -60,6 +60,24 @@ def motion_statistic(acf_motion: np.ndarray, lag_samples: int) -> np.ndarray:
     return acf_motion[lag, :]
 
 
+def gain_dispersion(gains: np.ndarray) -> float:
+    """逐载波 ḡ 的离散度 p90/median —— 调制的「频率选择性」。
+
+    人体是局部散射体，只调制一部分载波，因此强弱载波差别大；空调气流、关门振动
+    这类全局扰动会几乎均匀地调制所有载波，离散度接近 1。实测 buddy_detect 1203
+    的两个空调污染空舱正是「ḡ 高、离散度低」，靠这个量即可否决。
+
+    median 接近 0 时（多数载波未被调制）比值无意义，返回 0。
+    """
+    g = np.asarray(gains, dtype=np.float64)
+    if g.size < 2:
+        return 0.0
+    med = float(np.median(g))
+    if abs(med) < 1e-9:
+        return 0.0
+    return float(np.percentile(g, 90) / med)
+
+
 # ---------------------------------------------------------------------------
 # motion 通道
 # ---------------------------------------------------------------------------
@@ -166,6 +184,7 @@ def motion_features(
         "coherence_floor": coherence_noise_floor(coh_win.shape[0], coh_win.shape[1]),
         "gains": gains,
         "g_mean": float(np.mean(gains)),
+        "g_dispersion": gain_dispersion(gains),
         "interference": interference_pattern(acf_mean),
     }
 
@@ -358,6 +377,8 @@ def compute_features(
     if amp_breath.shape[0] < ready_n:
         return {
             "gains": motion["gains"].astype(float).tolist(),
+            "g_level": None,
+            "g_dispersion": motion["g_dispersion"],
             "energy": motion["energy"],
             "coherence": motion["coherence"],
             "coherence_floor": motion["coherence_floor"],
@@ -375,7 +396,8 @@ def compute_features(
     acf_b = autocorr(amp_breath, max_lag_b)
     # MRC 权重是在呼吸窗上由各子载波自身增益得到的（Eq. 4 作用于原始幅度），
     # 即每个子载波能看到多少目标能量。
-    weights = np.maximum(motion_statistic(acf_b, max(1, int(round(cfg.motion_lag_s * fs)))), 0.0)
+    gains_b = motion_statistic(acf_b, max(1, int(round(cfg.motion_lag_s * fs))))
+    weights = np.maximum(gains_b, 0.0)
     combined = combine_acf(acf_b, weights)
 
     peak = find_breathing_peak(combined, fs, cfg, amp_breath.shape[0])
@@ -385,6 +407,11 @@ def compute_features(
 
     return {
         "gains": weights.astype(float).tolist(),
+        # 论文 ḡ：呼吸窗上逐载波一阶自相关的均值（**不**截断到 0）。
+        # MRC 权重必须截断（负增益没有物理意义），但运动判据用的 ḡ 不能截断，
+        # 否则「一半载波被调制」与「全部载波被调制」会得到同一个数。
+        "g_level": float(np.mean(gains_b)),
+        "g_dispersion": motion["g_dispersion"],
         "energy": motion["energy"],
         "coherence": motion["coherence"],
         "coherence_floor": motion["coherence_floor"],
