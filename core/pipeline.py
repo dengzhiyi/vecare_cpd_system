@@ -123,6 +123,10 @@ class SASPipeline:
                 "coherence_floor": round(float(features["coherence_floor"]), 4),
                 "interference": bool(features["interference"]),
                 "gains": [round(float(g), 4) for g in gains],
+                # 论文 ḡ（未截断）与载波离散度：实采标定基线给出阈值时作为运动主判据。
+                "g_level": None if features.get("g_level") is None
+                else round(float(features["g_level"]), 5),
+                "g_dispersion": round(float(features.get("g_dispersion", 0.0)), 4),
                 "bpm_raw": None if peak.get("bpm") is None else round(float(peak["bpm"]), 1),
                 "confidence": round(float(peak.get("confidence", 0.0)), 3),
                 "height": round(float(peak.get("height", 0.0)), 4),

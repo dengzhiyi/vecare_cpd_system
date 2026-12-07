@@ -146,6 +146,7 @@ def load_csi(
     min_peak_ratio: float = 0.2,
     hw_f_max: float | None = None,
     max_seconds: float | None = None,
+    min_match_ratio: float = 9.0,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     """读取一个 WAV，并返回 ``(amplitude, times, meta)``。
 
@@ -158,6 +159,9 @@ def load_csi(
     ``config.plan_band``。
 
     ``max_seconds`` 只分析文件开头的一段，供超长录音的可视化使用。
+
+    ``min_match_ratio`` 是帧同步匹配质量下限，默认 9.0（与录音质检门一致）。
+    只有评测场景会放宽它，用来纳入喇叭离麦克风较远、匹配质量 6~8 的录音。
     """
     x, native_fs = read_wav(path, target_fs=fs, max_seconds=max_seconds)
     band = plan_band(hw_f_max)
@@ -169,11 +173,11 @@ def load_csi(
         )
     probe = probe or make_probe(fs=native_fs, hw_f_max=hw_f_max)
     starts, sync = frame_offsets(x, probe, min_ratio=min_peak_ratio)
-    if starts.size < 2 or sync["match_ratio"] < 9.0:
+    if starts.size < 2 or sync["match_ratio"] < min_match_ratio:
         hint = _band_mismatch_hint(x, native_fs, hw_f_max)
         raise RuntimeError(
             f"{Path(path).name}: no probe repetition found "
-            f"(correlation peak/floor {sync['match_ratio']:.1f}, need >= 9; a "
+            f"(correlation peak/floor {sync['match_ratio']:.1f}, need >= {min_match_ratio:g}; a "
             f"recording that contains the Kasami probe scores around 12–18)."
             + hint + " The probe must be playing during the recording, at its "
             f"original {probe.period_s*1000:.1f} ms period -- no resampling, no "

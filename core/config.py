@@ -167,6 +167,47 @@ BREATH_MIN_CONTRAST = 0.30
 BREATH_HARMONIC_MIN_RATIO = 0.35
 BREATH_HARMONIC_TOLERANCE = 0.18
 
+# --- ḡ 主判据（实采标定基线提供阈值时启用）---------------------------------
+# 论文的运动判据是 ḡ > ε。实采数据上「残差能量 / 背景」受录音间音量与底噪漂移影响
+# 很大（buddy_detect 实测条间漂移 80%），而 ḡ 是逐载波归一化量，跨录音稳定得多。
+# 因此当空车标定基线给出 ḡ 阈值时，运动证据改由下面两个量共同决定：
+#   g_level      —— 呼吸窗（8 s）上逐载波一阶自相关的**均值**（论文 ḡ，未截断）；
+#   g_dispersion —— 运动窗（1 s）上逐载波 ḡ 的 p90/median，度量调制的**频率选择性**。
+# 物理依据：人体是局部散射体，只调制一部分载波（离散度高）；空调气流、关门振动等
+# 全局扰动会同时调制所有载波（离散度低）。buddy_detect 的 1203 数据里，两个空调
+# 污染空舱正是「ḡ 高但离散度低」，靠离散度门即可否决。
+G_LEVEL_RULES = ("med+1", "med+1.25", "med+1.5", "med+1.6", "med+1.75", "med+1.9",
+                 "med+2", "med+2.5", "med+3", "p95", "p99", "max")
+G_DISPERSION_RULES = ("none", "med-0.25", "med-0.35", "med-0.5", "med-0.6", "med-0.75",
+                      "med-1", "med-1.5", "med-2")
+# 标定时的内部留一判据：某个空车文件里「超阈帧占比」超过该值即视为被污染。
+CALIB_FRAME_FRACTION_LIMIT = 0.10
+# 标定文件很少（<20 段）时改用更严格的上限：内部留一只有 5~8 个样本时，
+# 「零污染」很容易在标定集内成立、却在未知样本上翻车（实测 18k_low 只有 6 段空车，
+# 0.10 会选中过灵敏的 med+1.5 并产生 1/6 误报）。
+CALIB_FRAME_FRACTION_LIMIT_SMALL = 0.05
+CALIB_SMALL_SET_SIZE = 20
+# 标定文件很少时只允许**次序统计量**规则（实测只保留 max）：5~8 段空车录音上，
+# 中位数/MAD 本身的估计误差就足以让「内部零误报」在未知样本上翻车
+# （18k_low 只有 6 段空车：med+1.5 与 p99 都会产生 1/6 误报，max 则是 0/6）。
+CALIB_SMALL_SET_G_RULES = ("max",)
+# 允许被污染的标定文件数 = 标定文件数 // CALIB_CONTAMINATED_DIVISOR。
+# 标定集越大，越能容忍少量污染样本（空调启停、车外走动），阈值不至于被单个离群文件
+# 顶到天花板；标定集很小（<14 段）时该值为 0，退化为「一个都不许超」。
+# 14 这个值来自 buddy_detect 1203 的留一验收：27 段空车时允许 1 段污染，
+# 实测 16/18 检出、2/28 误报；放宽到 2 段会把误报推到 3/28（10.7%）。
+CALIB_CONTAMINATED_DIVISOR = 14
+
+# --- 呼吸支路的空车零分布门 ------------------------------------------------
+# 论文的呼吸支路不看任何基线（只靠 8 s ACF 的峰形）。实采数据上这会失效：空舱同样
+# 会给出 16~18 BPM 的「有效呼吸峰」（实测空舱/有人 的有效峰占比 0.71/0.82）。因此
+# 标定时同时记录空车峰统计量的零分布，检测时要求峰的 高度/突出度/置信度 都高于
+# 空车分布，否则不产生呼吸证据。
+BREATH_NULL_QUANTILE = 1.0
+# 论文 §4.3：运动水平远大于峰时不可能是呼吸。
+BREATH_G_OVER_PEAK_MAX = 2.0
+BREATH_REQUIRE_LAG_STABILITY = True
+
 # --- 判决 ------------------------------------------------------------------
 EVIDENCE_WINDOW_S = 5.0
 PRESENCE_RATIO = 0.30
@@ -207,6 +248,18 @@ class DetectorConfig:
     carrier_health_s: float = CARRIER_HEALTH_S
     evidence_gap_reset_s: float = EVIDENCE_GAP_RESET_S
     sensitivity: float = 1.0
+    # ḡ 主判据与呼吸零分布门（实采标定基线提供阈值时生效）
+    breath_null_quantile: float = BREATH_NULL_QUANTILE
+    breath_g_over_peak_max: float = BREATH_G_OVER_PEAK_MAX
+    breath_require_lag_stability: bool = BREATH_REQUIRE_LAG_STABILITY
+    calib_frame_fraction_limit: float = CALIB_FRAME_FRACTION_LIMIT
+    calib_frame_fraction_limit_small: float = CALIB_FRAME_FRACTION_LIMIT_SMALL
+    calib_small_set_size: int = CALIB_SMALL_SET_SIZE
+    calib_g_rules: tuple[str, ...] = G_LEVEL_RULES
+    calib_dispersion_rules: tuple[str, ...] = G_DISPERSION_RULES
+    calib_small_set_g_rules: tuple[str, ...] = CALIB_SMALL_SET_G_RULES
+    calib_small_set_dispersion_rules: tuple[str, ...] = G_DISPERSION_RULES
+    calib_contaminated_divisor: int = CALIB_CONTAMINATED_DIVISOR
 
     def motion_ratio_floor(self) -> float:
         # sensitivity > 1 会提高灵敏度（即降低比值阈值）
