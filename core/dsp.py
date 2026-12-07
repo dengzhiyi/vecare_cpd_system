@@ -357,28 +357,76 @@ def _peak_is_periodic(
     return bool(np.max(peak_heights[near]) >= cfg.breath_harmonic_min_ratio * height)
 
 
+def envelope_mod_energy(
+    env_seq: np.ndarray,
+    fs: float,
+    lo_hz: float,
+    hi_hz: float,
+) -> float:
+    """50 Hz 标量包络序列在 [lo_hz, hi_hz] 调制频段内的归一化功率。
+
+    先除以窗内均值消除绝对音量依赖，再线性去趋势 + Hann 窗做 rfft，最后按窗能量
+    归一化，因此与整体增益和窗长无关，可直接跨录音、跨硬件比较。
+    """
+    seq = np.asarray(env_seq, dtype=np.float64)
+    n = seq.size
+    if n < 16:
+        return 0.0
+    mu = float(np.mean(seq))
+    if abs(mu) < 1e-12:
+        return 0.0
+    rel = (seq - mu) / mu
+    tt = np.arange(n, dtype=np.float64)
+    tt -= tt.mean()
+    denom = float(np.dot(tt, tt))
+    if denom > 0:
+        rel = rel - (float(np.dot(rel, tt)) / denom) * tt
+    win = np.hanning(n)
+    w_norm = float(np.dot(win, win))
+    if w_norm <= 1e-12:
+        return 0.0
+    spec = (np.abs(rfft(rel * win)) ** 2) / w_norm
+    fr = np.fft.rfftfreq(n, 1.0 / float(fs))
+    mask = (fr >= lo_hz) & (fr <= hi_hz)
+    return float(spec[mask].sum()) if np.any(mask) else 0.0
+
+
 def compute_features(
     amp_motion: np.ndarray,
     amp_breath: np.ndarray,
     cfg: DetectorConfig,
     fs: int = 50,
+    band_rms: np.ndarray | None = None,
 ) -> dict:
     """由滑动 CSI 幅度窗计算 SAS 特征。
 
     amp_motion：motion 窗（例如 1 s）的 (N_m, S) 幅度。
     amp_breath：breathing 窗（例如 8 s）的 (N_b, S) 幅度；其尾部同时充当
-    相干性上下文窗。
+    相干性上下文窗与 3 s 快速运动 ḡ 窗。
+    band_rms：可选，与 amp_breath 等长的全探测带帧 RMS 序列（50 Hz）。
     """
     coh_n = int(round(cfg.motion_coherence_window_s * fs))
     context = amp_breath[-coh_n:] if amp_breath.shape[0] >= coh_n else amp_breath
     motion = motion_features(amp_motion, fs, cfg.motion_lag_s, context)
+
+    lag_samples = max(1, int(round(cfg.motion_lag_s * fs)))
+    fast_n = int(round(cfg.g_fast_window_s * fs))
+    fast_ready_n = int(0.94 * cfg.g_fast_window_s * fs)
+    if amp_breath.shape[0] >= fast_ready_n:
+        acf_fast = autocorr(amp_breath[-fast_n:], lag_samples + 2)
+        g_level_fast = float(np.mean(motion_statistic(acf_fast, lag_samples)))
+    else:
+        g_level_fast = None
 
     ready_n = int(0.94 * cfg.breath_window_s * fs)
     if amp_breath.shape[0] < ready_n:
         return {
             "gains": motion["gains"].astype(float).tolist(),
             "g_level": None,
+            "g_level_fast": g_level_fast,
             "g_dispersion": motion["g_dispersion"],
+            "mod_motion": 0.0,
+            "mod_breath": 0.0,
             "energy": motion["energy"],
             "coherence": motion["coherence"],
             "coherence_floor": motion["coherence_floor"],
@@ -396,11 +444,18 @@ def compute_features(
     acf_b = autocorr(amp_breath, max_lag_b)
     # MRC 权重是在呼吸窗上由各子载波自身增益得到的（Eq. 4 作用于原始幅度），
     # 即每个子载波能看到多少目标能量。
-    gains_b = motion_statistic(acf_b, max(1, int(round(cfg.motion_lag_s * fs))))
+    gains_b = motion_statistic(acf_b, lag_samples)
     weights = np.maximum(gains_b, 0.0)
     combined = combine_acf(acf_b, weights)
 
     peak = find_breathing_peak(combined, fs, cfg, amp_breath.shape[0])
+
+    if band_rms is not None and len(band_rms) == amp_breath.shape[0]:
+        env_seq = np.asarray(band_rms, dtype=np.float64)
+    else:
+        env_seq = np.sqrt(np.mean(amp_breath ** 2, axis=1))
+    mod_motion = envelope_mod_energy(env_seq, fs, 1.0, 5.0)
+    mod_breath = envelope_mod_energy(env_seq, fs, 0.25, 0.60)
 
     step = max(1, int(round(0.04 * fs)))
     acf_display = combined[::step].astype(float).tolist()
@@ -411,7 +466,10 @@ def compute_features(
         # MRC 权重必须截断（负增益没有物理意义），但运动判据用的 ḡ 不能截断，
         # 否则「一半载波被调制」与「全部载波被调制」会得到同一个数。
         "g_level": float(np.mean(gains_b)),
+        "g_level_fast": g_level_fast,
         "g_dispersion": motion["g_dispersion"],
+        "mod_motion": mod_motion,
+        "mod_breath": mod_breath,
         "energy": motion["energy"],
         "coherence": motion["coherence"],
         "coherence_floor": motion["coherence_floor"],

@@ -235,8 +235,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--save", metavar="DIR", help="存成可回放会话（如 data/sessions）")
     ap.add_argument("--hw-f-max", type=float, default=None, metavar="HZ",
                     help="扬声器+麦克风的 -3 dB 频响上限（如 18000）；不给则按默认 20 kHz")
+    ap.add_argument("--probe", metavar="WAV", default=None,
+                    help="外部探测音 WAV（录音时实际播放的探测音）；省略时按 --hw-f-max 自动生成")
+    ap.add_argument("--probe-period", type=int, default=960,
+                    help="外部探测音周期采样数（默认 960 = 20 ms）")
+    ap.add_argument("--no-qc", action="store_true",
+                    help="跳过录音质检门（仅建议用于排查弱同步录音）")
     ap.add_argument("--calibration", action="store_true",
-                    help="加载实采空车基线（python3 -m core.calibration --wav 生成）；"
+                    help="加载实采空车基线（python3 -m core.calibration --wavs 生成）；"
                          "不给则冷启动自适应")
     args = ap.parse_args(argv)
 
@@ -284,19 +290,25 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 0
 
+    probe = None
+    if args.probe:
+        from core.acceptance import probe_from_wav
+        probe = probe_from_wav(args.probe, args.probe_period, args.hw_f_max)
+
     background = None
     if args.calibration:
         band = plan_band(args.hw_f_max)
         background = calib.load_empty_calibration(band.n_carriers, source="wav")
         if background is None:
             print(f"没有与 {band.n_carriers} 载波频带匹配的实采空车基线。先运行：\n"
-                  "  python3 -m core.calibration --wav <空车录音> --hw-f-max "
-                  f"{int(band.hw_f_max)}",
+                  "  python3 -m core.calibration --wavs <空车录音1> <空车录音2> ... "
+                  f"--hw-f-max {int(band.hw_f_max)}",
                   file=sys.stderr)
             return 2
     try:
         result = run_wav(args.audio, sensitivity=args.sensitivity, fs=args.fs,
-                         hw_f_max=args.hw_f_max, background=background)
+                         probe=probe, hw_f_max=args.hw_f_max,
+                         background=background, require_qc=not args.no_qc)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 2

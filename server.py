@@ -53,10 +53,17 @@ from core.config import (  # noqa: E402
 from core.audio_viz import analyze_bytes  # noqa: E402
 from core.scenarios import SCENARIOS, list_scenarios  # noqa: E402
 from engine import SimulationEngine  # noqa: E402
+from live_audio import LiveAudioEngine  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
 ENGINE = SimulationEngine(BASE_DIR / "data" / "sessions")
+LIVE_AUDIO = LiveAudioEngine(BASE_DIR / "data" / "sessions")
+ACTIVE_MODE = "simulation"
+
+
+def _active_engine():
+    return LIVE_AUDIO if ACTIVE_MODE == "audio" else ENGINE
 
 STATIC_FILES = {"index.html", "styles.css", "app.js"}
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
@@ -216,15 +223,24 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 )
                 return
+            if path == "/api/audio/devices":
+                self._send_json(LIVE_AUDIO.list_devices())
+                return
             if path == "/api/status":
-                self._send_json(ENGINE.status())
+                st = _active_engine().status()
+                st.setdefault("mode", ACTIVE_MODE)
+                self._send_json(st)
                 return
             if path == "/api/calibration":
-                self._send_json(ENGINE.calibration_status())
+                mode = _first(query, "mode", ACTIVE_MODE)
+                eng = LIVE_AUDIO if mode == "audio" else ENGINE
+                self._send_json(eng.calibration_status())
                 return
             if path == "/api/live":
                 since = int(_first(query, "since", "0"))
-                self._send_json(ENGINE.live_payload(since, _first(query, "session", None)))
+                payload = _active_engine().live_payload(since, _first(query, "session", None))
+                payload["status"].setdefault("mode", ACTIVE_MODE)
+                self._send_json(payload)
                 return
             if path == "/api/sessions":
                 self._send_json({"sessions": ENGINE.list_sessions()})
@@ -267,9 +283,10 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_json()
 
             if path == "/api/live/start":
-                key = str(body.get("scenario", "sleeping"))
-                if key not in SCENARIOS:
-                    self._send_json({"error": f"unknown scenario: {key}"}, 400)
+                global ACTIVE_MODE
+                mode = str(body.get("mode", "simulation"))
+                if mode not in ("simulation", "audio"):
+                    self._send_json({"error": f"unknown mode: {mode}"}, 400)
                     return
                 hw = body.get("hw_f_max")
                 if hw in (None, "", 0):
@@ -287,6 +304,28 @@ class Handler(BaseHTTPRequestHandler):
                             400,
                         )
                         return
+                if mode == "audio":
+                    ENGINE.stop(wait=True)
+                    ACTIVE_MODE = "audio"
+                    in_dev = body.get("input_device")
+                    out_dev = body.get("output_device")
+                    status = LIVE_AUDIO.start(
+                        sensitivity=float(body.get("sensitivity", 1.0)),
+                        hw_f_max=hw_f_max if hw_f_max is not None else 18000.0,
+                        input_device=None if in_dev in (None, "") else int(in_dev),
+                        output_device=None if out_dev in (None, "") else int(out_dev),
+                        output_channels=int(body.get("output_channels", 2)),
+                        gain=float(body.get("gain", 0.8)),
+                    )
+                    self._send_json(status, 201)
+                    return
+
+                key = str(body.get("scenario", "sleeping"))
+                if key not in SCENARIOS:
+                    self._send_json({"error": f"unknown scenario: {key}"}, 400)
+                    return
+                LIVE_AUDIO.stop(wait=True)
+                ACTIVE_MODE = "simulation"
                 status = ENGINE.start(
                     scenario_key=key,
                     sensitivity=float(body.get("sensitivity", 1.0)),
@@ -294,19 +333,20 @@ class Handler(BaseHTTPRequestHandler):
                     seed=body.get("seed"),
                     hw_f_max=hw_f_max,
                 )
+                status.setdefault("mode", "simulation")
                 self._send_json(status, 201)
                 return
             if path == "/api/live/pause":
-                self._send_json(ENGINE.set_paused(bool(body.get("paused", True))))
+                self._send_json(_active_engine().set_paused(bool(body.get("paused", True))))
                 return
             if path == "/api/live/speed":
-                self._send_json(ENGINE.set_speed(float(body.get("speed", 1.0))))
+                self._send_json(_active_engine().set_speed(float(body.get("speed", 1.0))))
                 return
             if path == "/api/live/ack":
-                self._send_json(ENGINE.acknowledge())
+                self._send_json(_active_engine().acknowledge())
                 return
             if path == "/api/live/stop":
-                self._send_json(ENGINE.stop(wait=True))
+                self._send_json(_active_engine().stop(wait=True))
                 return
             if path == "/api/calibration":
                 if ENGINE.status().get("running"):
@@ -394,6 +434,7 @@ def main() -> None:
         pass
     finally:
         ENGINE.stop(wait=True)
+        LIVE_AUDIO.stop(wait=True)
         server.server_close()
 
 

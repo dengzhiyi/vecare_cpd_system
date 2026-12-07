@@ -24,7 +24,7 @@
     </div>
 
     <div class="top-badges">
-      <span class="badge"><i class="dot"></i>仿真声学前端</span>
+      <span class="badge" id="frontendBadge"><i class="dot"></i>仿真声学前端</span>
       <span class="badge">单麦克风 · 复用扬声器</span>
       <span class="badge">50 Hz CSI · 10 Hz 决策</span>
     </div>
@@ -64,11 +64,41 @@
       -->
       <section class="card control-card" id="liveControls">
         <div class="card-head">
-          <h2>仿真场景</h2>
-          <span class="hint">选择车内情形</span>
+          <h2>监测数据源</h2>
+          <span class="hint">仿真 / 实时声卡</span>
         </div>
-        <div id="scenarioList" class="scenario-list"></div>
-        <p id="selectedScenarioNote" class="scenario-note">加载场景中…</p>
+        <div class="chips" id="liveModeChips" style="margin-bottom:10px">
+          <button class="chip active" data-mode="simulation">仿真场景</button>
+          <button class="chip" data-mode="audio">实时声卡</button>
+        </div>
+
+        <div id="simScenarioBlock">
+          <div id="scenarioList" class="scenario-list"></div>
+          <p id="selectedScenarioNote" class="scenario-note">加载场景中…</p>
+        </div>
+
+        <div id="audioDeviceBlock" class="hidden">
+          <div class="field">
+            <label for="audioInputDev">麦克风输入设备</label>
+            <select id="audioInputDev" class="input-select"></select>
+          </div>
+          <div class="field">
+            <label for="audioOutputDev">扬声器输出设备</label>
+            <select id="audioOutputDev" class="input-select"></select>
+          </div>
+          <div class="field">
+            <label>扬声器声道</label>
+            <div class="chips" id="audioOutChChips">
+              <button class="chip active" data-ch="2">双扬声器同频并发</button>
+              <button class="chip" data-ch="1">单扬声器</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="audioGain">探测音发射增益 <output id="audioGainValue">0.80</output></label>
+            <input type="range" id="audioGain" min="0.1" max="0.95" step="0.05" value="0.80">
+          </div>
+          <p id="audioDeviceNote" class="scenario-note">建议使用同一块全双工 USB 声卡同时播录，关闭降噪与 AGC。</p>
+        </div>
 
         <div class="field">
           <label for="sensitivity">检测灵敏度 <output id="sensitivityValue">1.00</output></label>
@@ -82,7 +112,7 @@
           <div class="field-scale"><span id="bandRange">10.5–18.5 kHz</span><span id="bandCars">24 路 · 348 Hz</span></div>
         </div>
 
-        <div class="field">
+        <div class="field" id="liveSpeedField">
           <label>仿真倍速</label>
           <div class="chips" id="liveSpeedChips">
             <button class="chip active" data-speed="1">1×</button>

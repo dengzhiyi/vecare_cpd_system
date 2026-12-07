@@ -197,7 +197,8 @@ def extract_group_stats(
                 print(f"  [跳过] {name}: 时长 {meta.get('duration_s')} s < {min_duration_s} s")
             excluded.append(f"{name}（时长不足）")
             continue
-        stats = collect_frame_stats(amp, times, float(meta["csi_fs"]), cfg)
+        b_rms = meta.pop("_band_rms", None)
+        stats = collect_frame_stats(amp, times, float(meta["csi_fs"]), cfg, band_rms=b_rms)
         if stats["frames"] < min_decision_frames:
             if verbose:
                 print(f"  [跳过] {name}: 判决帧 {stats['frames']} < {min_decision_frames}")

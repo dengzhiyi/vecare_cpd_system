@@ -442,15 +442,22 @@ def frame_offsets(
     if near.size:
         stats["period_std_samples"] = round(float(np.std(near)), 3)
         stats["strict_ratio"] = round(float(np.mean(near == nominal)), 4)
+        stats["near_1_ratio"] = round(float(np.mean(np.abs(near - nominal) <= 1)), 4)
+    else:
+        stats["near_1_ratio"] = 0.0
 
+    # 用主多径相位（众数分箱）做锚点校验：远距离扬声器常出现两条幅度相近的多径
+    # 峰交替胜出，导致相邻峰间隔跳到 960±Δ（如 1180/740）。若不做前瞻校验就把
+    # last 跳到次多径峰上，后续所有主峰都会被当成伪峰，引发上百个假空洞。
     starts = [int(found[0])]
     last = int(found[0])
     filled = 0
     holes = 0
     dropped = 0
     irregular = 0
-    for b in found[1:]:
-        b = int(b)
+    n_found = int(found.size)
+    for idx in range(1, n_found):
+        b = int(found[idx])
         gap = b - last
         n = int(round(gap / period))
         err = abs(gap - n * period) / period if n else 1.0
@@ -466,9 +473,29 @@ def frame_offsets(
                 # 栅格之间的伪峰：不对应完整探测周期，丢弃。
                 dropped += 1
                 continue
-            # 长间隙且偏离栅格，无法安全插值；保留端点并按空洞上报。
-            holes += 1
-            stats["longest_gap_s"] = max(stats["longest_gap_s"], gap / probe.fs)
+            # 前瞻：若后面 max_fill 个周期内存在回到当前主栅格的峰，说明 b 只是
+            # 一次多径跳峰（而非真实时钟跳变），丢弃 b 保持主栅格不断链。
+            returned_to_lattice = False
+            for nxt in range(idx + 1, min(n_found, idx + max_fill + 3)):
+                fgap = int(found[nxt]) - last
+                fn = int(round(fgap / period))
+                if 1 <= fn <= max_fill and abs(fgap - fn * period) / period <= tol:
+                    returned_to_lattice = True
+                    break
+                if fgap > (max_fill + 1) * period:
+                    break
+            if returned_to_lattice:
+                dropped += 1
+                continue
+            # 若跳过的是短间隙（<= max_fill），但确实发生了主路径切换，先按原栅格
+            # 补齐中间缺失周期，避免在时间轴上撕裂出大空洞。
+            if 2 <= n <= max_fill:
+                for k in range(1, n):
+                    starts.append(int(round(last + k * period)))
+                filled += n - 1
+            else:
+                holes += 1
+                stats["longest_gap_s"] = max(stats["longest_gap_s"], gap / probe.fs)
         elif 2 <= n <= max_fill:
             for k in range(1, n):
                 starts.append(int(round(last + k * period)))
@@ -612,29 +639,58 @@ def estimate_csi(
     if starts is None:
         starts, _ = frame_offsets(x, probe)
 
+    pos = carriers * L / fs
+    on_grid = bool(np.all(np.abs(pos - np.round(pos)) < 1e-6))
+    starts_arr = np.asarray(starts, dtype=int)
+    valid_starts = starts_arr[(starts_arr >= 0) & (starts_arr + L <= x.size)]
+    if valid_starts.size == 0:
+        return np.empty((0, len(carriers)), dtype=np.complex128), np.zeros(0, dtype=int)
+
+    if on_grid:
+        pick = np.round(pos).astype(int) % L
+        # 实信号的 2D 批量 rfft：只计算正频率半谱，避免 Python 逐帧循环，提速 5–10×。
+        rspec = np.fft.rfft(probe.samples)
+        rpow = np.abs(rspec) ** 2
+        rinv = np.conj(rspec) / (rpow + rel_floor * float(rpow.max()))
+        idx = valid_starts[:, None] + np.arange(L, dtype=int)[None, :]
+        blocks = x[idx]
+        cfr = np.fft.rfft(blocks, axis=1)[:, pick] * rinv[pick][None, :]
+        return np.ascontiguousarray(cfr, dtype=np.complex128), valid_starts
+
     spectrum = np.fft.fft(probe.samples)
     power = np.abs(spectrum) ** 2
     inverse = np.conj(spectrum) / (power + rel_floor * float(power.max()))
+    kernel = np.exp(-1j * 2 * np.pi * np.outer(carriers, np.arange(L)) / fs)
+    cfr = np.empty((valid_starts.size, len(carriers)), dtype=np.complex128)
+    for used, start in enumerate(valid_starts):
+        hk = np.fft.fft(x[start:start + L]) * inverse
+        cfr[used] = kernel @ np.fft.ifft(hk)
+    return cfr, valid_starts
 
-    pos = carriers * L / fs
-    on_grid = bool(np.all(np.abs(pos - np.round(pos)) < 1e-6))
-    if on_grid:
-        pick = np.round(pos).astype(int) % L
-        kernel = None
-    else:
-        pick = None
-        kernel = np.exp(-1j * 2 * np.pi * np.outer(carriers, np.arange(L)) / fs)
 
-    cfr = np.empty((len(starts), len(carriers)), dtype=np.complex128)
-    used = 0
-    for start in starts:
-        block = x[start:start + L]
-        if block.size < L:
-            break
-        hk = np.fft.fft(block) * inverse
-        cfr[used] = hk[pick] if kernel is None else kernel @ np.fft.ifft(hk)
-        used += 1
-    return cfr[:used], np.asarray(starts)[:used]
+def band_rms_per_frame(
+    x: np.ndarray,
+    probe: Probe,
+    starts: np.ndarray,
+) -> np.ndarray:
+    """计算每帧在探测频带内的全频点 RMS（50 Hz 标量包络）。
+
+    利用 Parseval 定理直接对每帧 960 采样的 rfft 探测带内全部频点求均方根，
+    相比仅取 24 个离散子载波能回收 100% 带内声学能量，且对帧内循环移位不敏感。
+    """
+    L, fs = probe.length, probe.fs
+    starts_arr = np.asarray(starts, dtype=int)
+    valid = starts_arr[(starts_arr >= 0) & (starts_arr + L <= x.size)]
+    if valid.size == 0:
+        return np.zeros(0, dtype=np.float64)
+    idx = valid[:, None] + np.arange(L, dtype=int)[None, :]
+    rspec = np.fft.rfft(x[idx], axis=1)
+    freqs = np.fft.rfftfreq(L, 1.0 / fs)
+    band = probe.band or plan_band(None)
+    mask = (freqs >= band.sweep_lo) & (freqs <= band.sweep_hi)
+    if not np.any(mask):
+        mask = freqs > 0
+    return np.sqrt(np.mean(np.abs(rspec[:, mask]) ** 2, axis=1)).astype(np.float64)
 
 
 def csi_amplitude(x: np.ndarray, probe: Probe, carriers: np.ndarray | None = None):

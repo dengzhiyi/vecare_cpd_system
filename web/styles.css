@@ -1100,7 +1100,8 @@ input[type="range"]::-moz-range-thumb {
   color: var(--muted);
   white-space: nowrap;
 }
-.audio-length select {
+.audio-length select,
+.input-select {
   appearance: none;
   padding: 6px 26px 6px 10px;
   border: 1px solid var(--line);
@@ -1114,7 +1115,9 @@ input[type="range"]::-moz-range-thumb {
   font-size: 11px;
   cursor: pointer;
 }
-.audio-length select:focus { outline: none; border-color: rgba(71, 224, 192, 0.5); }
+.input-select { width: 100%; }
+.audio-length select:focus,
+.input-select:focus { outline: none; border-color: rgba(71, 224, 192, 0.5); }
 /* .btn.primary 默认 flex:1，在音频工具条里会把“分析”拉满整行。
    负 margin 把按钮从 36 px 的列间距里收回来，避免它与左侧控件之间空得太多。 */
 .btn.primary.audio-analyze {

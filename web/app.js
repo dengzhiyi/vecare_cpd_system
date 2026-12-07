@@ -10,6 +10,10 @@ const S = {
   scenarios: [],
   params: {},
   selected: 'sleeping',
+  liveMode: 'simulation',
+  audioOutCh: 2,
+  audioGain: 0.8,
+  audioDevices: null,
   sensitivity: 1.0,
   speed: 1.0,
   hwFMax: 20000,    // 默认 20 kHz；可选 24k/20k/18k/16k/14k
@@ -135,6 +139,30 @@ function bindUI() {
     S.hwFMax = raw == null || raw === '' ? 20000 : Number(raw);
     renderBandChips();
   });
+
+  if ($('liveModeChips')) {
+    $('liveModeChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('.chip');
+      if (!chip || (S.live.status && S.live.status.running)) return;
+      setLiveMode(chip.dataset.mode || 'simulation');
+    });
+  }
+  if ($('audioOutChChips')) {
+    $('audioOutChChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      S.audioOutCh = Number(chip.dataset.ch || 2);
+      $('audioOutChChips').querySelectorAll('.chip').forEach((c) => {
+        c.classList.toggle('active', c === chip);
+      });
+    });
+  }
+  if ($('audioGain')) {
+    $('audioGain').addEventListener('input', (e) => {
+      S.audioGain = Number(e.target.value);
+      $('audioGainValue').textContent = S.audioGain.toFixed(2);
+    });
+  }
 
   $('audioBandChips').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
@@ -309,18 +337,77 @@ function syncBandNote() {
    - hw_f_max：硬件频响上限（14k/16k/18k/20k/24k，默认 20k），决定载波频带
    后端创建 SimulationEngine 线程，按 50 Hz 合成 CSI 并驱动 SAS 检测器；
    返回 status.session_id，同时把本次运行写入 data/sessions 供回放。 */
+async function loadAudioDevices() {
+  const inSel = $('audioInputDev');
+  const outSel = $('audioOutputDev');
+  const note = $('audioDeviceNote');
+  if (!inSel || !outSel) return;
+  try {
+    const info = await api('/api/audio/devices');
+    S.audioDevices = info;
+    if (!info.available) {
+      inSel.innerHTML = '<option value="">不可用</option>';
+      outSel.innerHTML = '<option value="">不可用</option>';
+      if (note) note.textContent = info.error || '请安装 sounddevice';
+      return;
+    }
+    inSel.innerHTML = '<option value="">系统默认输入</option>' +
+      (info.inputs || []).map((d) => `<option value="${d.index}">[${d.index}] ${esc(d.name)}</option>`).join('');
+    outSel.innerHTML = '<option value="">系统默认输出</option>' +
+      (info.outputs || []).map((d) => `<option value="${d.index}">[${d.index}] ${esc(d.name)}</option>`).join('');
+    if (note) note.textContent = `已检测到 ${(info.inputs || []).length} 个输入 / ${(info.outputs || []).length} 个输出设备（建议播录选同一 USB 声卡）。`;
+  } catch (err) {
+    if (note) note.textContent = `查询音频设备失败：${err.message}`;
+  }
+}
+
+function setLiveMode(mode) {
+  S.liveMode = mode === 'audio' ? 'audio' : 'simulation';
+  const isAudio = S.liveMode === 'audio';
+  if ($('liveModeChips')) {
+    $('liveModeChips').querySelectorAll('.chip').forEach((c) => {
+      c.classList.toggle('active', c.dataset.mode === S.liveMode);
+    });
+  }
+  if ($('simScenarioBlock')) $('simScenarioBlock').classList.toggle('hidden', isAudio);
+  if ($('audioDeviceBlock')) $('audioDeviceBlock').classList.toggle('hidden', !isAudio);
+  if ($('liveSpeedField')) $('liveSpeedField').classList.toggle('hidden', isAudio);
+  if ($('frontendBadge')) {
+    $('frontendBadge').innerHTML = `<i class="dot"></i>${isAudio ? '实时声卡前端' : '仿真声学前端'}`;
+  }
+  if (isAudio) {
+    if (S.hwFMax > 18000) {
+      S.hwFMax = 18000;
+      renderBandChips();
+    }
+    loadAudioDevices();
+  }
+}
+
 async function startMonitor() {
   ensureAudio();
   $('startBtn').disabled = true;
   try {
+    const payload = S.liveMode === 'audio'
+      ? {
+          mode: 'audio',
+          sensitivity: S.sensitivity,
+          hw_f_max: S.hwFMax,
+          input_device: $('audioInputDev') ? $('audioInputDev').value : '',
+          output_device: $('audioOutputDev') ? $('audioOutputDev').value : '',
+          output_channels: S.audioOutCh,
+          gain: S.audioGain,
+        }
+      : {
+          mode: 'simulation',
+          scenario: S.selected,
+          sensitivity: S.sensitivity,
+          speed: S.speed,
+          hw_f_max: S.hwFMax,
+        };
     const status = await api('/api/live/start', {
       method: 'POST',
-      body: JSON.stringify({
-        scenario: S.selected,
-        sensitivity: S.sensitivity,
-        speed: S.speed,
-        hw_f_max: S.hwFMax,
-      }),
+      body: JSON.stringify(payload),
     });
     S.live.status = status;
     S.live.sessionId = status.session_id;

@@ -145,6 +145,7 @@ def plan_band(hw_f_max: float | None = None) -> AcousticBand:
 
 # --- motion 通道 ------------------------------------------------------------
 MOTION_WINDOW_S = 1.0        # 论文 §4.3：短窗以保证响应速度
+G_FAST_WINDOW_S = 3.0        # 论文 §5：3 s 运动 ḡ 窗，用于开机头 8 s 快速检出
 MOTION_LAG_S = 1.0 / CSI_FS  # Eq. (4)：g(f) = rho(f, tau = 1/Fs) = 20 ms
 MOTION_COHERENCE_WINDOW_S = 2.0  # 更长的窗可稳定相干性的估计
 MOTION_ENERGY_RATIO = 1.60   # 残差能量 / 校准得到的背景电平
@@ -226,6 +227,7 @@ INTERFERENCE_DEPTH = 0.35    # 用于抑制脉冲噪声的 V 形 ACF 深度
 @dataclass
 class DetectorConfig:
     motion_window_s: float = MOTION_WINDOW_S
+    g_fast_window_s: float = G_FAST_WINDOW_S
     motion_lag_s: float = MOTION_LAG_S
     motion_coherence_window_s: float = MOTION_COHERENCE_WINDOW_S
     motion_energy_ratio: float = MOTION_ENERGY_RATIO

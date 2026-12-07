@@ -32,6 +32,7 @@ import numpy as np
 
 from .audio import (
     Probe,
+    band_rms_per_frame,
     carrier_bins,
     estimate_csi,
     frame_offsets,
@@ -193,6 +194,7 @@ def load_csi(
 
     amp = np.abs(cfr)
     times = used / float(probe.fs)
+    b_rms = band_rms_per_frame(x, probe, used)
 
     meta = {
         "path": str(path),
@@ -214,9 +216,9 @@ def load_csi(
         "peak": round(float(np.max(np.abs(x))), 4),
         "rms": round(float(np.sqrt(np.mean(x**2))), 5),
         "clipped_samples": _clipped_samples(x),
-        # 交给 run_wav，以便按频率指认被裁剪的载波；
-        # 在 meta 到达调用方之前会被弹出。
+        # 交给 run_wav / calibration，在返回给外部调用方之前会被弹出。
         "_carriers": [round(float(f), 1) for f in carriers],
+        "_band_rms": b_rms,
     }
     return amp, times, meta
 
@@ -337,12 +339,13 @@ def check_audio(
         drift = abs(int(sync["period_samples"]) - nominal)
         std = float(sync.get("period_std_samples", 0.0))
         strict = float(sync.get("strict_ratio", 0.0))
-        # 中位数取整永远等于标称周期，必须看间隔分布本身。真机的播放与
-        # 采集时钟不同源，实测严格 960 的占比只有 47–86%；同一台设备的
-        # 回环或仿真则 ≥99%。
-        if drift > 2:
-            period_status = "FAIL"
-        elif strict < 0.95:
+        near1 = float(sync.get("near_1_ratio", strict))
+        # 中位数取整会掩盖周期漂移，必须看间隔分布本身：
+        # 1) 标称周期偏差 >= 2 采样（如 0.2% 拉伸变 962）或 ±1 采样内占比 < 85% /
+        #    抖动过大（std > 3.5）→ 真正失步/重采样，硬判 FAIL；
+        # 2) 中位数严格等于 960 且绝大多数间隔落在 959–961（多径跳峰或轻微时钟抖动），
+        #    仅引入相位斜坡不破坏 |H(f)|，降为 WARN 而非硬拦截。
+        if drift >= 2 or near1 < 0.85 or std > 3.5:
             period_status = "FAIL"
         elif strict < 0.99:
             period_status = "WARN"
@@ -351,7 +354,7 @@ def check_audio(
         checks.append(_check(
             "周期", period_status,
             f"{sync['period_samples']} 采样/周期 · 标称 {nominal} "
-            f"· 间隔 σ {std:.2f} 采样 · 严格占比 {strict*100:.1f}%",
+            f"· 间隔 σ {std:.2f} 采样 · 严格占比 {strict*100:.1f}%（±1 采样 {near1*100:.1f}%）",
         ))
 
         frames = int(meta["frames"])
@@ -396,6 +399,7 @@ def check_audio(
 
     if meta is not None:
         meta.pop("_carriers", None)
+        meta.pop("_band_rms", None)
 
     worst = max((c["status"] for c in checks), key=_STATUS_ORDER.__getitem__)
     return {
@@ -442,12 +446,14 @@ def run_wav(
     amp, times, meta = load_csi(
         path, fs=fs, probe=probe, carriers=carriers, hw_f_max=hw_f_max
     )
+    b_rms = meta.pop("_band_rms", None)
     cfg = cfg or DetectorConfig(sensitivity=sensitivity)
     pipe = SASPipeline(cfg, fs=float(meta["csi_fs"]), background=background)
 
     frames: list[dict] = []
-    for t, a in zip(times, amp):
-        frame = pipe.step(float(t), a)
+    for idx, (t, a) in enumerate(zip(times, amp)):
+        br = float(b_rms[idx]) if b_rms is not None and idx < len(b_rms) else None
+        frame = pipe.step(float(t), a, band_rms=br)
         if frame is not None:
             frames.append(frame)
 

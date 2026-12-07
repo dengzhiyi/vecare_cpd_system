@@ -45,9 +45,14 @@ class CPDDetector:
         # ḡ 主判据（仅当标定基线给出阈值时启用；冷启动仍用残差能量 + 相干性）。
         # 这些字段必须在 install_background 之前初始化，否则基线装好的阈值会被覆盖。
         self.g_level_threshold: float | None = None
+        self.g_fast_threshold: float | None = None
         self.g_dispersion_threshold: float | None = None
+        self.mod_motion_threshold: float | None = None
         self.g_level: float | None = None
+        self.g_level_fast: float | None = None
         self.g_dispersion: float = 0.0
+        self.mod_motion: float = 0.0
+        self.mod_breath: float = 0.0
         # 呼吸支路的空车零分布门
         self.breath_height_floor: float = 0.0
         self.breath_prominence_floor: float = 0.0
@@ -119,6 +124,10 @@ class CPDDetector:
             disp = profile.get("g_dispersion_threshold")
             # null = 不设离散度门（基线里用 null 而不是 -Infinity，保证 JSON 合法）
             self.g_dispersion_threshold = float("-inf") if disp is None else float(disp)
+            if profile.get("g_fast_threshold") is not None:
+                self.g_fast_threshold = float(profile["g_fast_threshold"])
+            if profile.get("mod_motion_threshold") is not None:
+                self.mod_motion_threshold = float(profile["mod_motion_threshold"])
         # 呼吸支路的空车零分布门。
         if profile.get("breath_null") is not None:
             null = profile["breath_null"]
@@ -191,7 +200,11 @@ class CPDDetector:
         self.interference = bool(motion.get("interference", False))
         g_level = motion.get("g_level")
         self.g_level = None if g_level is None else float(g_level)
+        g_fast = motion.get("g_level_fast")
+        self.g_level_fast = None if g_fast is None else float(g_fast)
         self.g_dispersion = float(motion.get("g_dispersion", 0.0))
+        self.mod_motion = float(motion.get("mod_motion", 0.0))
+        self.mod_breath = float(motion.get("mod_breath", 0.0))
 
         if self.background_source == "冷启动自适应":
             self._update_background(t, energy, coherence, coherence_floor)
@@ -212,16 +225,26 @@ class CPDDetector:
         )
         interference_now = bool(self.interference or self.implausible_energy)
         if g_rule_installed and self.g_level is None:
-            # ḡ 判据依赖 8 s 呼吸窗；窗未满的头几秒不产生运动证据。
-            # 绝不能在这几帧回退到「残差能量 / 背景」——那是另一套量纲，
-            # 实采录音之间的电平漂移会让它在空车上误触发。
-            motion_det = False
+            # 8 s 窗未满的头几秒：若 3 s 快速 ḡ 窗已就绪且基线给出 g_fast_threshold，
+            # 用更保守的 3 s 阈值提前检出明显活动/强信号，压缩响应延迟到 4–6 s；
+            # 绝不回退到「残差能量 / 背景」。
+            if self.g_level_fast is not None and self.g_fast_threshold is not None:
+                motion_det = bool(
+                    not interference_now
+                    and self.g_level_fast > self.g_fast_threshold
+                    and self.g_dispersion > self.g_dispersion_threshold
+                )
+            else:
+                motion_det = False
         elif use_g_rule:
-            motion_det = bool(
-                not interference_now
-                and self.g_level > self.g_level_threshold
-                and self.g_dispersion > self.g_dispersion_threshold
+            disp_ok = self.g_dispersion > self.g_dispersion_threshold
+            g_hit = self.g_level > self.g_level_threshold and disp_ok
+            mod_hit = bool(
+                self.mod_motion_threshold is not None
+                and self.mod_motion > self.mod_motion_threshold
+                and disp_ok
             )
+            motion_det = bool(not interference_now and (g_hit or mod_hit))
         else:
             # 门限本身来自空车分布的低分位。若只要求“达到门限”，噪声尾巴和
             # 真实运动会在边界上互相重叠（4 s 突发恰好能贴着门限停留 1.5 s）。
@@ -245,7 +268,11 @@ class CPDDetector:
         allow_breath = not motion_det or self._breath_lag_is_stable(breath)
         peak_ok = bool(breath.get("valid"))
         conf_floor = self.cfg.breath_conf_threshold
-        if peak_ok and self.breath_null_source is not None:
+        # 当 ḡ 主判据已经确认车内存在且当前帧处于动态散射时，呼吸支路的“防空车伪峰”
+        # 零分布高门限可有条件放开（仍需满足 lag 稳定性与 g_level <= 2*height），从而在
+        # 实车静止人体上恢复真实呼吸率 (BPM) 输出，同时对未触发存在的空车保持零误呼吸。
+        dynamic_confirmed = bool(use_g_rule and motion_det and self.presence)
+        if peak_ok and self.breath_null_source is not None and not dynamic_confirmed:
             # 空车零分布门：实采数据上空舱同样会给出 16~18 BPM 的“有效呼吸峰”，
             # 因此峰的 高度/突出度/置信度 必须高于空车分布（见 calibration）。
             height = breath.get("height")
@@ -428,10 +455,9 @@ class CPDDetector:
     def countdown_at(self, t: float) -> float | None:
         if not self.presence or self.alarm:
             return None
-        anchor = self.first_evidence_t
-        if anchor is None:
-            anchor = self.presence_since if self.presence_since is not None else t
-        return max(0.0, self.cfg.response_budget_s - (t - anchor))
+        # 与 update() 保持同一端到端预算锚点（自开始监测 t=0 起算），避免前端
+        # 倒计时剩余秒数与实际告警触发时刻不一致。
+        return max(0.0, self.cfg.response_budget_s - float(t))
 
     def snapshot(self, t: float) -> dict:
         countdown = self.countdown_at(t)
@@ -450,11 +476,17 @@ class CPDDetector:
             "motion_detected": bool(self.motion_detected),
             "motion_coherence": round(float(self.motion_coherence), 3),
             "g_level": None if self.g_level is None else round(float(self.g_level), 5),
+            "g_level_fast": None if self.g_level_fast is None else round(float(self.g_level_fast), 5),
             "g_dispersion": round(float(self.g_dispersion), 4),
+            "mod_motion": round(float(self.mod_motion), 6),
             "g_level_threshold": None if self.g_level_threshold is None
             else round(float(self.g_level_threshold), 5),
+            "g_fast_threshold": None if self.g_fast_threshold is None
+            else round(float(self.g_fast_threshold), 5),
             "g_dispersion_threshold": None if self.g_dispersion_threshold is None
             else round(float(self.g_dispersion_threshold), 4),
+            "mod_motion_threshold": None if self.mod_motion_threshold is None
+            else round(float(self.mod_motion_threshold), 6),
             "motion_rule": "gbar" if self.g_level_threshold is not None else "energy_ratio",
             "breath_null_source": self.breath_null_source,
             "interference": bool(self.interference),

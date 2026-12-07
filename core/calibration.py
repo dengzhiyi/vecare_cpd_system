@@ -95,6 +95,7 @@ def collect_frame_stats(
     times: np.ndarray,
     csi_fs: float,
     cfg: DetectorConfig | None = None,
+    band_rms: np.ndarray | None = None,
 ) -> dict:
     """把一段 CSI 幅度序列跑过流水线，返回逐判决帧的标定统计量。
 
@@ -106,23 +107,32 @@ def collect_frame_stats(
     energy: list[float] = []
     coherence: list[float] = []
     g_level: list[float] = []
+    g_fast: list[float] = []
     g_disp: list[float] = []
+    mod_motion: list[float] = []
+    mod_breath: list[float] = []
     height: list[float] = []
     prom: list[float] = []
     conf: list[float] = []
     ready: list[bool] = []
     records: list[dict] = []
-    for t, a in zip(times, amp):
-        frame = pipe.step(float(t), a)
+    for idx, (t, a) in enumerate(zip(times, amp)):
+        br = float(band_rms[idx]) if band_rms is not None and idx < len(band_rms) else None
+        frame = pipe.step(float(t), a, band_rms=br)
         if frame is None:
             continue
         fe = frame["features"]
         energy.append(float(fe["motion_energy"]))
         coherence.append(float(fe["motion_coherence"]))
         gl = fe.get("g_level")
+        gf = fe.get("g_level_fast")
+        if gf is not None:
+            g_fast.append(float(gf))
         if gl is not None:
             g_level.append(float(gl))
             g_disp.append(float(fe.get("g_dispersion", 0.0)))
+            mod_motion.append(float(fe.get("mod_motion", 0.0)))
+            mod_breath.append(float(fe.get("mod_breath", 0.0)))
         height.append(float(fe.get("height") or 0.0))
         prom.append(float(fe.get("prominence") or 0.0))
         conf.append(float(fe.get("confidence") or 0.0))
@@ -135,7 +145,10 @@ def collect_frame_stats(
                 "coherence_floor": float(fe["coherence_floor"]),
                 "interference": bool(fe["interference"]),
                 "g_level": None if gl is None else float(gl),
+                "g_level_fast": None if gf is None else float(gf),
                 "g_dispersion": float(fe.get("g_dispersion", 0.0)),
+                "mod_motion": float(fe.get("mod_motion", 0.0)),
+                "mod_breath": float(fe.get("mod_breath", 0.0)),
             },
             "peak": {
                 "valid": bool(fe.get("bpm_raw") is not None),
@@ -150,7 +163,10 @@ def collect_frame_stats(
         "energy": np.asarray(energy, dtype=float),
         "coherence": np.asarray(coherence, dtype=float),
         "g_level": np.asarray(g_level, dtype=float),
+        "g_level_fast": np.asarray(g_fast, dtype=float),
         "g_dispersion": np.asarray(g_disp, dtype=float),
+        "mod_motion": np.asarray(mod_motion, dtype=float),
+        "mod_breath": np.asarray(mod_breath, dtype=float),
         "peak_height": np.asarray(height, dtype=float),
         "peak_prominence": np.asarray(prom, dtype=float),
         "peak_confidence": np.asarray(conf, dtype=float),
@@ -177,7 +193,8 @@ def load_stats_from_wav(
         wav_path, probe=probe, carriers=carriers, hw_f_max=hw_f_max,
         max_seconds=max_seconds,
     )
-    stats = collect_frame_stats(amp, times, float(meta["csi_fs"]), cfg)
+    b_rms = meta.pop("_band_rms", None)
+    stats = collect_frame_stats(amp, times, float(meta["csi_fs"]), cfg, band_rms=b_rms)
     return stats, meta
 
 
@@ -322,6 +339,47 @@ def build_profile_from_stats(
         # 「不设离散度门」用 null 表示，避免把 -Infinity 写进 JSON（前端与其它
         # 解析器都不接受非标准字面量）。
         profile["g_dispersion_threshold"] = th_d if np.isfinite(th_d) else None
+
+        # 3 s 快速 ḡ 阈值：仅用于开机前 8 s 快速响应，取保守的空车最大值以保证零额外误报。
+        g_fast_vals = [c["g_level_fast"] for c in calib
+                       if "g_level_fast" in c and np.size(c["g_level_fast"])]
+        if g_fast_vals:
+            profile["g_fast_threshold"] = float(np.max(np.concatenate(g_fast_vals)))
+
+        # 全带 50 Hz 调制运动能量（1–5 Hz）互补阈值：用标定集内部留一核验，仅当能在
+        # 标定集内满足零额外误报（≤ allowed）时启用，避免在小样本嘈杂空舱上引入误报。
+        mod_vals = [c["mod_motion"] for c in calib
+                    if "mod_motion" in c and np.size(c["mod_motion"])]
+        if len(mod_vals) == len(calib) and len(calib) >= 2:
+            n_c = len(calib)
+            allowed = n_c // max(1, int(cfg.calib_contaminated_divisor))
+            limit = float(
+                cfg.calib_frame_fraction_limit_small if n_c < int(cfg.calib_small_set_size)
+                else cfg.calib_frame_fraction_limit
+            )
+            chosen_mult = None
+            for mult in (1.8, 2.2, 2.8, 3.5):
+                cont = 0
+                for i in range(n_c):
+                    others_m = [calib[j]["mod_motion"] for j in range(n_c) if j != i]
+                    th_m_i = float(np.max(np.concatenate(others_m))) * mult
+                    mm_i = calib[i]["mod_motion"]
+                    if mm_i.size == 0:
+                        continue
+                    mask_i = mm_i > th_m_i
+                    if np.isfinite(th_d) and calib[i]["g_dispersion"].size == mm_i.size:
+                        mask_i = mask_i & (calib[i]["g_dispersion"] > th_d)
+                    if float(mask_i.mean()) > limit:
+                        cont += 1
+                        if cont > allowed:
+                            break
+                if cont <= allowed:
+                    chosen_mult = mult
+                    break
+            if chosen_mult is not None:
+                profile["mod_motion_threshold"] = float(
+                    np.max(np.concatenate(mod_vals)) * chosen_mult
+                )
 
     # 呼吸零分布：只统计呼吸窗就绪的帧。
     ready = np.concatenate([

@@ -45,6 +45,9 @@ class SASPipeline:
         self.hist: deque[np.ndarray] = deque(
             maxlen=int(round(self.cfg.breath_window_s * self.fs))
         )
+        self.rms_hist: deque[float] = deque(
+            maxlen=int(round(self.cfg.breath_window_s * self.fs))
+        )
         self.frame_count = 0
         self.seq = 0
         self.decision_every = max(1, int(round(self.fs / DECISION_FS)))
@@ -72,20 +75,42 @@ class SASPipeline:
         self.carrier_mask = alive
         self._calib = []          # 无论结果如何都释放该缓冲区
 
-    def step(self, t: float, amp: np.ndarray, truth: dict | None = None) -> dict | None:
+    def step(
+        self,
+        t: float,
+        amp: np.ndarray,
+        truth: dict | None = None,
+        band_rms: float | None = None,
+    ) -> dict | None:
         """送入一帧 CSI；每 100 ms 返回一个判决帧。"""
         amp = np.asarray(amp, dtype=np.float64)
+        rms_val = float(band_rms) if band_rms is not None else float(np.sqrt(np.mean(amp ** 2)))
         if self.n_carriers is None:
             self.n_carriers = int(amp.size)
-        # 真实录音可能存在漏帧或伪帧。时间轴一旦出现缺口，就不能让缺口两侧的
-        # 样本继续在同一个 8 s ACF 窗里按等间隔参与计算；清空滑动窗并重新预热，
-        # 比把 1.36 个周期当成 1 个周期更接近物理事实。
-        if self.last_t is not None and t - self.last_t > 1.5 / self.fs:
-            self.hist.clear()
-            self._calib = []
-            self.frame_count = 0
+        # 真实录音可能存在短漏帧或长断档：1–3 帧的短缺口（<= 4.5 周期）线性插值
+        # 补齐以维持 50 Hz 等间隔网格，避免偶发弱同步峰把整个 8 s 历史窗清零；
+        # 仅在真正长空洞（> 4.5 周期 ≈ 90 ms）时清空重热。
+        if self.last_t is not None:
+            dt = t - self.last_t
+            if dt > 4.5 / self.fs:
+                self.hist.clear()
+                self.rms_hist.clear()
+                self._calib = []
+                self.frame_count = 0
+            elif dt > 1.5 / self.fs and self.hist:
+                missing = max(1, int(round(dt * self.fs)) - 1)
+                prev = self.hist[-1]
+                prev_rms = self.rms_hist[-1] if self.rms_hist else rms_val
+                for k in range(1, missing + 1):
+                    alpha = k / (missing + 1.0)
+                    interp_amp = (1.0 - alpha) * prev + alpha * amp
+                    self.hist.append(interp_amp)
+                    self.rms_hist.append((1.0 - alpha) * prev_rms + alpha * rms_val)
+                    self.frame_count += 1
+                    self._maybe_prune(interp_amp)
         self.last_t = float(t)
         self.hist.append(amp)
+        self.rms_hist.append(rms_val)
         self.frame_count += 1
         self._maybe_prune(amp)
         if self.frame_count % self.decision_every:
@@ -99,7 +124,10 @@ class SASPipeline:
         A = np.asarray(self.hist)
         if self.carrier_mask is not None and not self.carrier_mask.all():
             A = A[:, self.carrier_mask]
-        features = compute_features(A[-motion_n:], A, self.cfg, fs=self.fs)
+        features = compute_features(
+            A[-motion_n:], A, self.cfg, fs=self.fs,
+            band_rms=np.asarray(self.rms_hist, dtype=np.float64),
+        )
         det = self.detector
         snap = det.update(t, features, features["peak"])
 
@@ -123,10 +151,14 @@ class SASPipeline:
                 "coherence_floor": round(float(features["coherence_floor"]), 4),
                 "interference": bool(features["interference"]),
                 "gains": [round(float(g), 4) for g in gains],
-                # 论文 ḡ（未截断）与载波离散度：实采标定基线给出阈值时作为运动主判据。
+                # 论文 ḡ（未截断）、3 s 快速 ḡ、载波离散度与全带归一化调制能量
                 "g_level": None if features.get("g_level") is None
                 else round(float(features["g_level"]), 5),
+                "g_level_fast": None if features.get("g_level_fast") is None
+                else round(float(features["g_level_fast"]), 5),
                 "g_dispersion": round(float(features.get("g_dispersion", 0.0)), 4),
+                "mod_motion": round(float(features.get("mod_motion", 0.0)), 6),
+                "mod_breath": round(float(features.get("mod_breath", 0.0)), 6),
                 "bpm_raw": None if peak.get("bpm") is None else round(float(peak["bpm"]), 1),
                 "confidence": round(float(peak.get("confidence", 0.0)), 3),
                 "height": round(float(peak.get("height", 0.0)), 4),
