@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="VeCare 统计声学感知（SAS）车内儿童存在检测功能样机">
+<title>VeCare CPD · 车内儿童存在检测样机</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 44 44" aria-hidden="true">
+        <circle cx="22" cy="22" r="20" fill="none" stroke="currentColor" stroke-width="1" opacity=".35"/>
+        <path d="M8 25c4-9 7 6 11-3s7 8 10-2 6 4 7 1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="31" cy="14" r="2.6" fill="currentColor"/>
+      </svg>
+      <div class="brand-text">
+        <h1>VeCare <span>CPD</span></h1>
+        <p>Statistical Acoustic Sensing · 车内儿童存在检测样机</p>
+      </div>
+    </div>
+
+    <div class="top-badges">
+      <span class="badge" id="frontendBadge"><i class="dot"></i>仿真声学前端</span>
+      <span class="badge">单麦克风 · 复用扬声器</span>
+      <span class="badge">50 Hz CSI · 10 Hz 决策</span>
+    </div>
+
+    <nav class="tabs" aria-label="视图切换">
+      <button class="tab active" data-view="live">实时监测</button>
+      <button class="tab" data-view="replay">日志回放</button>
+      <button class="tab" data-view="audio">音频可视化</button>
+      <button class="tab" data-view="about">模型说明</button>
+    </nav>
+  </header>
+
+  <div id="alarmBanner" class="alarm-banner hidden">
+    <div class="alarm-icon">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3zm0 5.2v5.6m0 3v.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </div>
+    <div class="alarm-copy">
+      <b id="alarmTitle">儿童存在告警</b>
+      <span id="alarmDetail">检测到儿童被留在车内，请立即检查后排。</span>
+    </div>
+    <button id="ackBtn" class="btn alarm-btn">确认并静音</button>
+  </div>
+
+  <main class="layout" id="mainLayout">
+    <aside class="sidebar">
+
+      <!--
+        实时仿真入口：浏览器不做声学计算。
+        点击“开始监测”后 app.js 调用 POST /api/live/start，请求体包含
+        scenario（场景键）、sensitivity（灵敏度）、speed（倍速）、
+        hw_f_max（频响上限）；后端 SimulationEngine 线程按 50 Hz 合成 CSI。
+        运行期间每 320 ms 调 GET /api/live?since=&session= 增量拉取决策帧。
+        暂停 / 改倍速 / 停止分别调用 /api/live/pause、/api/live/speed、
+        /api/live/stop；告警确认调用 /api/live/ack。
+        空车标定调用 POST /api/calibration，基线写入
+        data/calibration/empty_cabin.json；未标定时检测器冷启动自适应。
+      -->
+      <section class="card control-card" id="liveControls">
+        <div class="card-head">
+          <h2>监测数据源</h2>
+          <span class="hint">仿真 / 实时声卡</span>
+        </div>
+        <div class="chips" id="liveModeChips" style="margin-bottom:10px">
+          <button class="chip active" data-mode="simulation">仿真场景</button>
+          <button class="chip" data-mode="audio">实时声卡</button>
+        </div>
+
+        <div id="simScenarioBlock">
+          <div id="scenarioList" class="scenario-list"></div>
+          <p id="selectedScenarioNote" class="scenario-note">加载场景中…</p>
+        </div>
+
+        <div id="audioDeviceBlock" class="hidden">
+          <div class="field">
+            <label for="audioInputDev">麦克风输入设备</label>
+            <select id="audioInputDev" class="input-select"></select>
+          </div>
+          <div class="field">
+            <label for="audioOutputDev">扬声器输出设备</label>
+            <select id="audioOutputDev" class="input-select"></select>
+          </div>
+          <div class="field">
+            <label>扬声器声道</label>
+            <div class="chips" id="audioOutChChips">
+              <button class="chip active" data-ch="2">双扬声器同频并发</button>
+              <button class="chip" data-ch="1">单扬声器</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="audioGain">探测音发射增益 <output id="audioGainValue">0.80</output></label>
+            <input type="range" id="audioGain" min="0.1" max="0.95" step="0.05" value="0.80">
+          </div>
+          <p id="audioDeviceNote" class="scenario-note">建议使用同一块全双工 USB 声卡同时播录，关闭降噪与 AGC。</p>
+        </div>
+
+        <div class="field">
+          <label for="sensitivity">检测灵敏度 <output id="sensitivityValue">1.00</output></label>
+          <input type="range" id="sensitivity" min="0.5" max="1.8" step="0.05" value="1">
+          <div class="field-scale"><span>更保守</span><span>更灵敏</span></div>
+        </div>
+
+        <div class="field">
+          <label>硬件频响上限 <output id="bandValue">20k</output></label>
+          <div class="chips" id="bandChips"></div>
+          <div class="field-scale"><span id="bandRange">10.5–18.5 kHz</span><span id="bandCars">24 路 · 348 Hz</span></div>
+        </div>
+
+        <div class="field" id="liveSpeedField">
+          <label>仿真倍速</label>
+          <div class="chips" id="liveSpeedChips">
+            <button class="chip active" data-speed="1">1×</button>
+            <button class="chip" data-speed="2">2×</button>
+            <button class="chip" data-speed="4">4×</button>
+            <button class="chip" data-speed="8">8×</button>
+            <button class="chip" data-speed="16">16×</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>空车标定 <output id="calibrationState">读取中…</output></label>
+          <div class="actions">
+            <button id="calibrateBtn" class="btn ghost">执行空车标定</button>
+          </div>
+          <p id="calibrationNote" class="scenario-note">
+            未标定时从开机第一帧起自适应估计背景，不要求先静置 5 s。
+          </p>
+        </div>
+
+        <div class="actions">
+          <button id="startBtn" class="btn primary">开始监测</button>
+          <button id="pauseBtn" class="btn" disabled>暂停</button>
+          <button id="stopBtn" class="btn ghost" disabled>停止</button>
+        </div>
+        <div class="session-line">会话日志 · <span id="sessionId" class="mono">—</span></div>
+        <div class="session-line">运行频带 · <span id="bandRun" class="mono">—</span></div>
+      </section>
+
+      <!--
+        日志回放：GET /api/sessions 列出 data/sessions 下的会话；
+        GET /api/sessions/<id> 取回 frames.jsonl、events.jsonl、meta.json；
+        GET /api/sessions/<id>/download/<file> 导出原始 JSONL。
+        回放由浏览器按时间轴重放已保存的 CSI 与决策帧，不重新做仿真。
+      -->
+      <section class="card control-card hidden" id="replayControls">
+        <div class="card-head">
+          <h2>历史会话</h2>
+          <span class="hint">JSONL 日志</span>
+        </div>
+        <div id="sessionList" class="session-list">
+          <p class="empty-note">暂无已保存的会话</p>
+        </div>
+        <div class="player">
+          <div class="player-row">
+            <button id="replayPlay" class="btn primary small" disabled>播放</button>
+            <span class="player-time mono" id="replayTime">0.0 / 0.0 s</span>
+          </div>
+          <input type="range" id="replaySeek" class="seek" min="0" max="1" step="1" value="0" disabled>
+          <div class="chips" id="replaySpeedChips">
+            <button class="chip active" data-speed="1">1×</button>
+            <button class="chip" data-speed="2">2×</button>
+            <button class="chip" data-speed="4">4×</button>
+            <button class="chip" data-speed="8">8×</button>
+            <button class="chip" data-speed="16">16×</button>
+          </div>
+        </div>
+        <div id="downloadLinks" class="downloads"></div>
+      </section>
+
+      <section class="card truth-card">
+        <div class="card-head">
+          <h2>仿真真值对照</h2>
+          <label class="switch" title="检测链路不读取真值，仅用于样机验证">
+            <input type="checkbox" id="truthToggle" checked>
+            <span></span>
+          </label>
+        </div>
+        <div class="truth-grid" id="truthGrid">
+          <div><span>真实存在</span><b id="truthPresent">—</b></div>
+          <div><span>真实呼吸</span><b id="truthBreathing">—</b></div>
+          <div><span>真实呼吸率</span><b id="truthBpm">—</b></div>
+          <div><span>真实距离</span><b id="truthDistance">—</b></div>
+        </div>
+        <p class="note">真值仅供样机验证，检测算法与告警逻辑不读取该信息。</p>
+      </section>
+
+    </aside>
+
+    <div class="main">
+
+      <section class="hero card" id="hero">
+        <div class="hero-left">
+          <div class="state-row">
+            <span id="stateDot" class="state-dot idle"></span>
+            <span id="stateLabel" class="state-label">待机</span>
+            <span id="stateMode" class="state-mode">IDLE</span>
+          </div>
+          <p id="stateSub" class="state-sub">选择一个仿真场景，开始车内儿童存在检测。</p>
+          <div class="calib-wrap" id="calibWrap">
+            <div class="calib-bar"><i id="calibBar"></i></div>
+            <span id="calibText">背景噪声校准</span>
+          </div>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="metric">
+            <span>呼吸率</span>
+            <div class="metric-value"><b id="bpmValue">—</b><small>BPM</small></div>
+            <div class="mini-bar"><i id="confBar"></i></div>
+            <em id="confText">置信度 —</em>
+          </div>
+          <div class="metric">
+            <span>运动能量比 <small>δ/δ₀</small></span>
+            <div class="metric-value"><b id="motionValue">—</b></div>
+            <div class="mini-bar"><i id="motionBar"></i></div>
+            <em id="motionText">能量比阈值 —</em>
+          </div>
+          <div class="metric">
+            <span>存在证据</span>
+            <div class="metric-value"><b id="scoreValue">—</b><small>%</small></div>
+            <div class="mini-bar"><i id="scoreBar"></i></div>
+            <em>5 s 窗口占比</em>
+          </div>
+          <div class="metric">
+            <span>响应倒计时</span>
+            <div class="metric-value"><b id="countdownValue">—</b><small>s</small></div>
+            <div class="mini-bar"><i id="countdownBar"></i></div>
+            <em id="countdownText">10 s 响应预算</em>
+          </div>
+        </div>
+      </section>
+
+      <div class="mid-grid">
+        <section class="card cabin-card">
+          <div class="card-head">
+            <h2>座舱声学覆盖</h2>
+            <span class="hint">复用扬声器 → 单麦克风</span>
+          </div>
+          <div id="cabinStage" class="cabin-stage">
+            <svg viewBox="0 0 440 250" aria-hidden="true">
+              <defs>
+                <linearGradient id="bodyFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#18222e"/>
+                  <stop offset="100%" stop-color="#0b1117"/>
+                </linearGradient>
+                <radialGradient id="seatGlow">
+                  <stop offset="0%" stop-color="#47e0c0" stop-opacity=".55"/>
+                  <stop offset="100%" stop-color="#47e0c0" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+
+              <rect x="38" y="18" width="364" height="214" rx="54" fill="url(#bodyFill)" stroke="#2b3a49" stroke-width="2"/>
+              <path d="M96 30h248" stroke="#3a4c5f" stroke-width="2" stroke-linecap="round" opacity=".7"/>
+              <path d="M70 206h300" stroke="#314252" stroke-width="1.5" stroke-dasharray="4 6" opacity=".6"/>
+
+              <g class="seat seat-front">
+                <rect x="160" y="58" width="54" height="40" rx="10"/>
+                <rect x="226" y="58" width="54" height="40" rx="10"/>
+                <text x="187" y="82">驾驶</text>
+                <text x="253" y="82">副驾</text>
+              </g>
+
+              <g id="childSeat" class="seat seat-child">
+                <rect x="160" y="150" width="58" height="46" rx="12"/>
+                <rect x="170" y="188" width="38" height="8" rx="4" class="seat-base"/>
+                <path d="M179 166h20M179 176h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+                <text x="189" y="214">儿童座椅</text>
+                <circle id="childHalo" cx="189" cy="172" r="40" fill="url(#seatGlow)" opacity="0"/>
+              </g>
+
+              <g class="seat seat-rear">
+                <rect x="258" y="146" width="54" height="42" rx="10"/>
+                <rect x="334" y="150" width="30" height="42" rx="8"/>
+                <text x="285" y="172">后排</text>
+                <text x="349" y="175">后排</text>
+              </g>
+
+              <g id="speakerNode" class="device speaker">
+                <circle cx="92" cy="48" r="15"/>
+                <path d="M86 43l7-4v13l-7-4z" fill="currentColor"/>
+                <path d="M96 42c3 3 3 7 0 10M99 39c5 5 5 13 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                <text x="92" y="76">扬声器</text>
+              </g>
+
+              <g id="micNode" class="device mic">
+                <rect x="205" y="108" width="12" height="20" rx="6"/>
+                <path d="M201 122a10 10 0 0 0 20 0M211 132v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <text x="211" y="151">麦克风</text>
+              </g>
+
+              <g id="waves" class="waves">
+                <path d="M104 54c40 18 70 34 96 62" fill="none"/>
+                <path d="M104 54c46 32 74 56 100 86" fill="none"/>
+                <path d="M120 62c50 36 64 74 66 96" fill="none"/>
+                <path d="M224 124c-8 10-18 18-28 24" fill="none"/>
+                <path d="M232 122c8 12 14 22 18 30" fill="none"/>
+              </g>
+
+              <g id="alarmPulse" class="alarm-pulse">
+                <circle cx="189" cy="172" r="28"/>
+              </g>
+
+              <text x="48" y="30" class="svg-label">车内俯视</text>
+              <text x="349" y="30" class="svg-label">闭窗 · 空调关闭</text>
+            </svg>
+          </div>
+          <div class="cabin-legend">
+            <span><i class="lg lg-wave"></i>声波多径</span>
+            <span><i class="lg lg-presence"></i>检测到存在</span>
+            <span><i class="lg lg-alarm"></i>告警状态</span>
+          </div>
+        </section>
+
+        <section class="card events-card">
+          <div class="card-head">
+            <h2>事件流</h2>
+            <span class="hint" id="eventCount">0 条</span>
+          </div>
+          <ol id="eventList" class="event-list">
+            <li class="event-empty">尚无事件。开始监测后，校准、检测与告警事件会记录在此。</li>
+          </ol>
+        </section>
+      </div>
+
+      <div class="charts-grid">
+        <section class="card chart-card">
+          <div class="card-head">
+            <h2>运动能量比 δ/δ₀</h2>
+            <span class="hint">1 s 窗去趋势残差能量</span>
+          </div>
+          <canvas id="motionChart" height="200"></canvas>
+          <div class="chart-foot">
+            <span>归一化至校准基线 δ₀，虚线为判决门限</span>
+            <b id="motionFoot" class="mono">—</b>
+          </div>
+        </section>
+
+        <section class="card chart-card">
+          <div class="card-head">
+            <h2>呼吸率趋势</h2>
+            <span class="hint">MRC 合并 ACF</span>
+          </div>
+          <canvas id="bpmChart" height="200"></canvas>
+          <div class="chart-foot">
+            <span>滞后 τ<sub>b</sub> 换算 60/τ<sub>b</sub></span>
+            <b id="bpmFoot" class="mono">—</b>
+          </div>
+        </section>
+
+        <section class="card chart-card">
+          <div class="card-head">
+            <h2>合并 ACF 与呼吸峰</h2>
+            <span class="hint" id="acfHint">等待 8 s 呼吸窗口</span>
+          </div>
+          <canvas id="acfChart" height="200"></canvas>
+          <div class="chart-foot">
+            <span>子载波加权合并 ρ̂(τ)</span>
+            <b id="acfFoot" class="mono">—</b>
+          </div>
+        </section>
+
+        <section class="card chart-card">
+          <div class="card-head">
+            <h2>CSI 振幅热力图</h2>
+            <span class="hint">24 子载波 · 最近 12 s</span>
+          </div>
+          <canvas id="heatmap" height="200"></canvas>
+          <div class="chart-foot">
+            <span>频率选择性衰落可见</span>
+            <b class="mono" id="heatFoot">24 × 120</b>
+          </div>
+        </section>
+      </div>
+
+      <footer class="disclaimer">
+        功能样机 · 仿真声学通道替代实车采集 · 不用于量产、多目标区分、速度估计或真实新生儿大规模验证
+      </footer>
+    </div>
+  </main>
+
+  <!--
+    录音音频可视化：前端把 File 直接作为请求体 POST /api/audio/analyze，
+    查询参数 hw_f_max 必须与录制/导出探测音时一致；后端返回下采样后的
+    波形、频谱、CSI、逐载波功率与检测器趋势，图表全部在 Canvas 上绘制。
+  -->
+  <section id="audioView" class="audio-view hidden">
+    <section class="card audio-intro">
+      <div class="card-head">
+        <h2>录音音频可视化</h2>
+        <span class="hint">WAV · 本地分析</span>
+      </div>
+      <p class="note">
+        上传一段包含 Kasami 探测音的 WAV，查看语谱图、频谱、CSI 与检测器实际使用的关键参数。
+        文件只在本地服务中分析，不上传云端。
+      </p>
+      <div class="audio-controls">
+        <label class="audio-file">
+          <input type="file" id="audioFile" accept=".wav,audio/wav">
+          <span id="audioFileName">选择 WAV 录音</span>
+        </label>
+        <div class="audio-band">
+          <span class="audio-control-label">硬件频响上限</span>
+          <div class="chips" id="audioBandChips">
+            <button class="chip" data-hw="24000">24k</button>
+            <button class="chip active" data-hw="20000">20k</button>
+            <button class="chip" data-hw="18000">18k</button>
+            <button class="chip" data-hw="16000">16k</button>
+            <button class="chip" data-hw="14000">14k</button>
+          </div>
+        </div>
+        <label class="audio-length">
+          <span>分析长度</span>
+          <select id="audioLength" title="只分析录音开头的一段，默认总时长">
+            <option value="" selected>总时长</option>
+            <option value="10">前 10 s</option>
+            <option value="30">前 30 s</option>
+            <option value="60">前 60 s</option>
+            <option value="120">前 120 s</option>
+            <option value="300">前 300 s</option>
+          </select>
+        </label>
+        <button id="audioAnalyzeBtn" class="btn primary audio-analyze">分析</button>
+      </div>
+      <p id="audioStatus" class="scenario-note">
+        录音内需包含循环播放的 Kasami 探测音；频带必须与录制时一致。
+      </p>
+    </section>
+
+    <div class="audio-grid">
+      <section class="card chart-card audio-params-card">
+        <div class="card-head">
+          <h2>关键参数</h2>
+          <span class="hint" id="audioQc">—</span>
+        </div>
+        <div id="audioParams" class="param-list">
+          <p class="empty-note">分析后显示录音质检与判决参数</p>
+        </div>
+        <div id="audioEvents" class="audio-events"></div>
+      </section>
+
+      <section class="card chart-card">
+        <div class="card-head">
+          <h2>语谱图</h2>
+          <span class="hint">STFT · 0–20 kHz</span>
+        </div>
+        <canvas id="audioSpectrogramChart" height="190"></canvas>
+        <div class="chart-foot">
+          <span>相对峰值 0–70 dB；暗带即掉帧、压带或干扰</span>
+          <b id="audioSpecgramFoot" class="mono">—</b>
+        </div>
+      </section>
+
+      <section class="card chart-card">
+        <div class="card-head">
+          <h2>频谱与探测带</h2>
+          <span class="hint">Welch PSD</span>
+        </div>
+        <canvas id="audioSpectrumChart" height="190"></canvas>
+        <div class="chart-foot">
+          <span>蓝带为 Kasami 探测带，竖线为载波</span>
+          <b id="audioSpecFoot" class="mono">—</b>
+        </div>
+      </section>
+
+      <section class="card chart-card">
+        <div class="card-head">
+          <h2>CSI 幅度热力图</h2>
+          <span class="hint">载波 × 时间</span>
+        </div>
+        <canvas id="audioCsiChart" height="190"></canvas>
+        <div class="chart-foot">
+          <span>逐载波复幅度 |H(f,t)|</span>
+          <b id="audioCsiFoot" class="mono">—</b>
+        </div>
+      </section>
+
+      <section class="card chart-card">
+        <div class="card-head">
+          <h2>每载波功率</h2>
+          <span class="hint">红色为运行时剔除</span>
+        </div>
+        <canvas id="audioCarrierChart" height="190"></canvas>
+        <div class="chart-foot">
+          <span>相对最强载波的 dB</span>
+          <b id="audioCarrierFoot" class="mono">—</b>
+        </div>
+      </section>
+
+      <section class="card chart-card">
+        <div class="card-head">
+          <h2>运动能量比 δ/δ₀</h2>
+          <span class="hint">检测器实际判决量</span>
+        </div>
+        <canvas id="audioMotionChart" height="190"></canvas>
+        <div class="chart-foot">
+          <span>虚线为运动阈值</span>
+          <b id="audioMotionFoot" class="mono">—</b>
+        </div>
+      </section>
+
+      <section class="card chart-card">
+        <div class="card-head">
+          <h2>呼吸率趋势</h2>
+          <span class="hint">BPM</span>
+        </div>
+        <canvas id="audioBpmChart" height="190"></canvas>
+        <div class="chart-foot">
+          <span>来自同一串 CSI，与实时监测一致</span>
+          <b id="audioBpmFoot" class="mono">—</b>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section id="aboutView" class="about-view hidden">
+    <div class="about-inner">
+      <button id="aboutClose" class="about-close" aria-label="关闭">×</button>
+      <h2>统计声学感知（SAS）如何工作</h2>
+      <p class="lead">
+        车载扬声器持续播放探测声波，单麦克风采集车内多径反射。儿童微小的身体运动与胸腔呼吸会改变反射路径长度，
+        从而在 CSI 振幅的自相关函数（ACF）中留下可统计的痕迹。样机完整复现了论文中的运动检测、呼吸检测与 10 s 报警主链路，
+        声学前端由仿真通道替代。
+      </p>
+
+      <div class="about-grid">
+        <div class="about-card">
+          <h3>1 · 声学通道</h3>
+          <p>复用扬声器循环播放 20 ms 周期的 Kasami 探测音（255 位码片扩频，探测频带默认 10.3–18.7 kHz，24k 档到 22.7 kHz），单麦克风以 48 kHz 采样；每 20 ms 估计一次 CSI，子载波数随硬件频带规划（最多 24 个）。</p>
+          <code>H(f,t) = Σ<sub>r</sub> a<sub>r</sub>(t) exp(−j2πfτ<sub>r</sub>(t)) + N(f,t)</code>
+        </div>
+        <div class="about-card">
+          <h3>2 · 统计特征</h3>
+          <p>运动通道取 1 s 窗原始振幅，去均值 + 去线性趋势后的残差能量，按校准基线归一化；再用子载波一致性 κ 剔除不相关的环境噪声。呼吸通道在 8 s 窗上去趋势求 ACF，按 g(f) 做 MRC 合并。</p>
+          <code>ρ(f,τ) = ACF(|H(f,t)|) &nbsp;·&nbsp; g(f) = ρ(f, 20 ms) &nbsp;·&nbsp; δ = E[(|H| − fit)²]</code>
+        </div>
+        <div class="about-card">
+          <h3>3 · MRC 合并</h3>
+          <p>按 g(f) 对子载波 ACF 做最大比合并，抑制频率选择性衰落，突出呼吸峰。</p>
+          <code>ρ̂(τ) = Σ<sub>f</sub> w(f) ρ̃(f,τ), &nbsp; w(f) ∝ g(f)</code>
+        </div>
+        <div class="about-card">
+          <h3>4 · 呼吸与存在判决</h3>
+          <p>在 0.8–6 s 的滞后范围内寻找显著峰 τ<sub>b</sub>（显著度在完整 ACF 上计算，并校验峰前谷底与 2τ 谐波以拒绝孤立旁瓣，再从已选峰向下对 τ/2 谐波做下降一级处理），换算呼吸率；5 s 窗口内运动或呼吸证据占比 ≥ 30% 即确认存在。10 s 响应预算自首个证据起算，确认与告警共用同一预算。</p>
+          <code>BPM = 60 / τ<sub>b</sub> &nbsp;·&nbsp; presence = mean(evidence<sub>5s</sub>) ≥ 0.30</code>
+        </div>
+      </div>
+
+      <div class="about-columns">
+        <div class="about-card">
+          <h3>状态机与告警</h3>
+          <ul class="about-list">
+            <li><b>MONITORING</b> 开机即监测；无空车标定时用前约 2 s 自适应背景（能量取 p10、相干取 p25），之后冻结</li>
+            <li><b>PRESENCE</b> 证据占比超过 30% 且至少积累 1.5 s 观测，确认存在；10 s 预算自首个证据起算，确认后锚点冻结</li>
+            <li><b>ALARM</b> 超时未确认触发存在告警；已确认存在后 15 s 无呼吸升级为 APNEA 告警</li>
+            <li><b>ACKED</b> 用户静音，但存在状态保持，直至证据消失 25 s</li>
+          </ul>
+        </div>
+        <div class="about-card">
+          <h3>关键参数</h3>
+          <dl class="param-list">
+            <div><dt>CSI 帧率 / 决策率</dt><dd>50 Hz / 10 Hz</dd></div>
+            <div><dt>子载波</dt><dd>≤24 路，按硬件频响上限规划</dd></div>
+            <div><dt>运动窗口 / 时滞</dt><dd>1.0 s / 0.02 s</dd></div>
+            <div><dt>一致性窗口</dt><dd>2.0 s</dd></div>
+            <div><dt>呼吸窗口 / 滞后范围</dt><dd>8.0 s / 0.80–6.00 s</dd></div>
+            <div><dt>证据窗口 / 占比</dt><dd>5.0 s / 30%</dd></div>
+            <div><dt>响应延迟 / 呼吸暂停</dt><dd>10 s / 15 s</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="about-card scope">
+        <h3>范围与限制</h3>
+        <p>
+          本样机验证“运动 + 呼吸 + 实时报警 + UI + 日志回放”的完整功能闭环：复用/模拟车载扬声器与单麦克风、
+          基于附件论文的 SAS 模型、车内多径仿真、呼吸暂停升级告警与 JSONL 会话回放。
+          明确不做：量产适配、多目标区分、运动速度估计、真实新生儿大规模验证。
+          仿真信号不等同于实车录音，实车部署仍需处理扬声器频响、路噪、儿童座椅遮挡与多扬声器干扰。
+        </p>
+      </div>
+
+      <div class="about-card scope">
+        <h3>日志格式</h3>
+        <p>每次监测写入 <span class="mono">data/sessions/&lt;会话 ID&gt;/</span>：</p>
+        <ul class="about-list">
+          <li><span class="mono">meta.json</span> 场景、参数、汇总指标</li>
+          <li><span class="mono">frames.jsonl</span> 10 Hz 决策帧：运动能量比、子载波一致性、呼吸率、置信度、ACF、CSI、真值</li>
+          <li><span class="mono">events.jsonl</span> 校准、存在、告警、升级、静音等事件</li>
+        </ul>
+        <p>回放视图读取同一份日志，重建状态、曲线与事件时间线，并可下载原始 JSONL。</p>
+      </div>
+    </div>
+  </section>
+
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

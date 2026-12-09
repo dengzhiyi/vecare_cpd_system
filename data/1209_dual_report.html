@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VeCare 1209_dual 数据集验证报告</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #fff; --fg: #1f2328; --muted: #6b7280; --border: #e5e7eb;
+    --green: #16a34a; --red: #dc2626; --blue: #2563eb; --amber: #d97706; --teal: #0d9488;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.6; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 16px; font-weight: 600; margin: 36px 0 14px; border-left: 4px solid var(--blue); padding-left: 10px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 24px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 8px; }
+  .card { background: var(--card); border: 0.5px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .card .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .card .num { font-size: 26px; font-weight: 600; }
+  .card .note { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .good { color: var(--green); } .warn { color: var(--amber); } .bad { color: var(--red); }
+  img { width: 100%; border-radius: 12px; border: 0.5px solid var(--border); margin-bottom: 8px; background: var(--card); }
+  .fig { margin-bottom: 28px; }
+  .fig .cap { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .callout { background: #eff6ff; border-left: 4px solid var(--blue); padding: 12px 16px; border-radius: 8px; font-size: 13px; margin: 16px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 12px; overflow: hidden; margin-bottom: 8px; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 0.5px solid var(--border); }
+  th { background: #f1f3f5; font-weight: 600; color: #374151; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; }
+  .badge.pass { background: #dcfce7; color: var(--green); }
+  .badge.warn { background: #fef3c7; color: var(--amber); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>VeCare 儿童存在检测 · 1209_dual 数据集验证</h1>
+  <p class="sub">5 场景实测录音 · 留一空车标定（40 段 S1 空舱标定集）· 18 kHz 频带 24 载波 · probe18k.wav</p>
+
+  <div class="cards">
+    <div class="card"><div class="label">S3 有人静止呼吸</div><div class="num good">81.8%</div><div class="note">63 / 77 段检出</div></div>
+    <div class="card"><div class="label">S4 有人活跃</div><div class="num good">100%</div><div class="note">20 / 20 段检出</div></div>
+    <div class="card"><div class="label">S5 弱呼吸极限</div><div class="num warn">70.0%</div><div class="note">14 / 20 段检出</div></div>
+    <div class="card"><div class="label">S1 空舱标定</div><div class="num good">5.0%</div><div class="note">误报 2 / 40 段</div></div>
+    <div class="card"><div class="label">S2 空舱抗干扰</div><div class="num good">0.0%</div><div class="note">误报 0 / 14 段</div></div>
+  </div>
+
+  <div class="callout">
+    <strong>总体结论：</strong>平台在 1209_dual 数据集上可工作。有人组检出率呈现清晰的物理梯度——<b>活跃（100%）&gt; 静止呼吸（81.8%）&gt; 弱呼吸极限（70%）</b>，符合"体动信号强易检出、极浅呼吸接近探测极限"的预期。空车抗干扰场景 0 误报，说明载波离散度门 + 干扰图样判据有效拦截了车外走动/敲门/旁车经过等全局扰动。
+  </div>
+
+  <h2>1. 场景汇总</h2>
+  <div class="fig"><img src="figs/1_场景汇总.png" alt="场景检出率与误报率汇总"><div class="cap">左：有人组检出率（虚线为目标 80%）；右：空车组误报率（虚线为门限 10%）。</div></div>
+
+  <h2>2. 静止呼吸逐位置检出率</h2>
+  <div class="fig"><img src="figs/2_静止呼吸逐位置.png" alt="静止呼吸逐位置检出率"><div class="cap">S3 静止呼吸细分到 5 个位置，左后（zuohou）与后排地板（floor）检出率明显偏低——这两处离扬声器/麦克风最远，呼吸信号最弱。</div></div>
+
+  <h2>3. g_level 特征分布</h2>
+  <div class="fig"><img src="figs/3_glevel分布.png" alt="g_level 空车 vs 有人分布"><div class="cap">g_level（ḡ 主判据）中位数分布。有人组整体右移，但与空车存在重叠，需要离散度门辅助。</div></div>
+
+  <h2>4. 双特征可分性</h2>
+  <div class="fig"><img src="figs/4_双特征散点.png" alt="g_level × g_dispersion 散点"><div class="cap">绿点=空车，蓝点=有人，红叉=空车误报，黄圈=有人漏检。漏检集中在 g_level 偏低、g_dispersion 偏高的左上角（弱信号区），与"信号太弱"的物理解释一致。</div></div>
+
+  <h2>5. 逐文件运动证据帧</h2>
+  <div class="fig"><img src="figs/5_逐文件运动帧.png" alt="逐文件运动证据帧"><div class="cap">按场景分组、运动证据帧排序。绿=空车正确，红=空车误报，蓝=有人检出，黄=有人漏检。</div></div>
+
+  <h2>误报与漏检明细</h2>
+  <table>
+    <tr><th>类型</th><th>文件</th><th>运动帧</th><th>呼吸帧</th><th>g_level 中位数</th><th>说明</th></tr>
+    <tr><td><span class="badge warn">空车误报</span></td><td>demo_empty30.wav</td><td>21</td><td>47</td><td>0.606</td><td>疑似空调/车外扰动污染</td></tr>
+    <tr><td><span class="badge warn">空车误报</span></td><td>demo_empty32.wav</td><td>55</td><td>41</td><td>0.613</td><td>疑似空调/车外扰动污染</td></tr>
+    <tr><td><span class="badge warn">有人漏检</span></td><td>左后静止呼吸 10 段</td><td>≈0</td><td>0</td><td>0.41–0.59</td><td>左后距离最远，呼吸信号太弱</td></tr>
+    <tr><td><span class="badge warn">有人漏检</span></td><td>后排地板静止 2 段</td><td>≈0</td><td>0</td><td>0.59</td><td>地板位置信号弱</td></tr>
+    <tr><td><span class="badge warn">有人漏检</span></td><td>弱呼吸极限 6 段</td><td>≈0</td><td>0</td><td>0.48–0.59</td><td>成人极浅呼吸，接近探测极限</td></tr>
+  </table>
+</div>
+</body>
+</html>

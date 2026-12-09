@@ -1,0 +1,129 @@
+{
+  "session_id": "20261103-175753-active",
+  "app": "VeCare CPD 功能样机",
+  "started_at": "2026-11-03T17:57:53",
+  "scenario": {
+    "key": "active",
+    "name": "清醒婴儿",
+    "subtitle": "Motion + breathing",
+    "description": "婴儿清醒，间歇挥动四肢（每 8–11 s 一次小幅肢体动作），同时保持呼吸。",
+    "duration_s": 70,
+    "category": "presence",
+    "target": {
+      "enter_t": 0.0,
+      "exit_t": null,
+      "distance_m": 1.35,
+      "bpm": 24.0,
+      "chest_mm": 3.0,
+      "reflectivity": 0.035,
+      "breathing_windows": [
+        [
+          0.0,
+          200.0
+        ]
+      ],
+      "motion_events": [
+        {
+          "t": 0.0,
+          "duration": 1.2,
+          "amplitude_m": 0.18,
+          "kind": "settle"
+        },
+        {
+          "t": 17.0,
+          "duration": 1.5,
+          "amplitude_m": 0.1,
+          "kind": "limb"
+        },
+        {
+          "t": 27.0,
+          "duration": 1.6,
+          "amplitude_m": 0.12,
+          "kind": "limb"
+        },
+        {
+          "t": 38.0,
+          "duration": 1.5,
+          "amplitude_m": 0.09,
+          "kind": "limb"
+        },
+        {
+          "t": 50.0,
+          "duration": 1.4,
+          "amplitude_m": 0.11,
+          "kind": "limb"
+        }
+      ],
+      "awake_jitter_mm": 1.2,
+      "label": "清醒婴儿 · 肢体动作"
+    },
+    "noise_sigma": 0.022,
+    "noise_bursts": [],
+    "vibration_bursts": [],
+    "ambient": "停车场 · 闭窗 · 空调关闭",
+    "expected": "开机即已存在；运动证据快速确认，呼吸率随肢体间隙更新"
+  },
+  "scenario_key": "active",
+  "scenario_name": "清醒婴儿",
+  "duration_s": 70,
+  "sensitivity": 1.0,
+  "band": "24 carriers @ 10.5-23.5 kHz (565 Hz spacing, diversity 5.20), sweep 9.8-23.9 kHz",
+  "f_lo_hz": 10500.0,
+  "f_hi_hz": 23500.0,
+  "hw_f_max_hz": null,
+  "carriers_planned": 24,
+  "carrier_spacing_hz": 565.2,
+  "detector_config": {
+    "motion_window_s": 1.0,
+    "motion_lag_s": 0.02,
+    "motion_coherence_window_s": 2.0,
+    "motion_energy_ratio": 1.6,
+    "motion_coherence_min": 0.115,
+    "breath_window_s": 8.0,
+    "breath_lag_min_s": 0.8,
+    "breath_lag_max_s": 6.0,
+    "breath_max_overlap": 0.75,
+    "breath_min_height": 0.1,
+    "breath_min_prominence": 0.05,
+    "breath_conf_threshold": 0.5,
+    "evidence_window_s": 5.0,
+    "presence_ratio": 0.3,
+    "response_budget_s": 10.0,
+    "apnea_timeout_s": 15.0,
+    "clear_timeout_s": 25.0,
+    "carrier_health_s": 5.0,
+    "evidence_gap_reset_s": 5.0,
+    "sensitivity": 1.0
+  },
+  "background": {
+    "source": "冷启动自适应",
+    "profile_created_at": null
+  },
+  "speed": 16.0,
+  "seed": 511741281,
+  "status": "completed",
+  "ended_at": "2026-11-03T17:57:58",
+  "sim_time_s": 70.0,
+  "frames": 691,
+  "events": 5,
+  "summary": {
+    "detected": true,
+    "presence_at": 9.08,
+    "confirmed_by": "breathing",
+    "detection_latency_s": 9.08,
+    "breathing_at": 7.58,
+    "alarm_at": 17.58,
+    "alarm_latency_s": 17.58,
+    "response_time_s": 10.0,
+    "alarm_reason": "PRESENCE",
+    "apnea_escalated_at": null,
+    "bpm_mae": 1.662,
+    "bpm_samples": 625,
+    "false_presence_frames": 0,
+    "motion_evidence_frames": 9,
+    "mrc_neff": 21.66,
+    "interference_frames": 0,
+    "frames": 691,
+    "duration_s": 69.98
+  }
+}
