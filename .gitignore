@@ -18,3 +18,4 @@ VECAR_ Statistical Acoustic Sensing for Automotive In-Cabin Monitoring.pdf
 .trae-html-share-packages/
 # 验证运行日志（临时产物）
 data/validate_1209.log
+data/validation_output/*.log

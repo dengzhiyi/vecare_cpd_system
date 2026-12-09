@@ -34,6 +34,9 @@
 ├── server.py                # HTTP 服务入口（标准库 ThreadingHTTPServer）
 ├── engine.py                # 实时仿真引擎与会话记录
 ├── replay_audio.py          # 实采 WAV 命令行入口
+├── run_validation.py        # 【新增】一键批量验证入口：改一个目录即可跑完整判定+绘图
+├── plot_validation.py       # 【新增】批量验证配套绘图（准确率/逐文件/失效场景）
+├── analysis/                # 【新增】各批次可复现分析脚本（验证+绘图+说明）
 ├── core/
 │   ├── config.py            # 采样率、窗口、阈值等参数
 │   ├── channel.py           # 座舱多径声学信道仿真
@@ -483,3 +486,43 @@ H(f, t) = Σ_r a_r(t) exp(-j2πf τ_r(t))
 - **MRC 分集增益在本仿真器中不可验证**：仿真器的目标反射是频率平坦的（各子载波目标强度相同），`w(f)` 的分化只来自噪声实现，因此 `Neff` 虽已从等权情形的 23.48 降到 14.96–21.87，仍无法体现论文中「少数子载波承载有效信息」的真实分布。要验证这一点需要引入频率选择性的目标 RCS 与多径衰落；
 - **带宽受限下的数字同样只有仿真支撑**。18/16 kHz 的结论来自「仿真信道 + 理想 6 阶低通」的带限模型，真实器件的滚降形状、通带纹波、单元谐振峰都没有建模——真实 16 kHz 器件的可用带宽很可能比这里的 14.5 kHz 更窄；
 - 不包含量产级标定、车规认证与嵌入式移植。
+
+## 批量验证（新增）
+
+在 `core.acceptance` 留一空车标定验收的基础上，额外提供**一键批量验证**脚本，用于对任意一批实采录音跑完「扫描 → 留一标定 → 判定 → 各场景准确率 → 失效/误报清单 → 可视化」，改一个目录变量即可出结果。
+
+### 快速开始
+
+1. 编辑 `run_validation.py` 顶部的 `DATA_DIR`，指向待验证录音目录（会递归扫描 `.wav`）；
+2. 运行 `python run_validation.py`，脚本自动：
+   - 按文件名关键词识别空车（含 `empty`）与有人，按场景（空舱标定 / 空舱抗干扰 / 静止呼吸 / 微动 / 弱呼吸极限）与位置（主驾 / 副驾 / 左后 / 右后 / 后排地板）归类；
+   - 复用 `core.acceptance.evaluate_group` 做**留一空车标定**判定（与项目官方验收口径一致）；
+   - 打印各场景检出率 / 误报率，列出**有人漏检**（含位置、运动/呼吸证据帧、g_level）与**空车误报**清单；
+   - 调用 `plot_validation.py` 生成 3 张图：各场景准确率（带 80% 达标线）、逐文件判定、失效场景逐位置定位。
+
+### 输出产物
+
+| 产物 | 说明 |
+|---|---|
+| `data/validation_output/{目录名}_results.json` | 逐文件结果 + 场景汇总 + 失效/误报清单 |
+| `data/validation_output/{目录名}_charts/1_各场景准确率.png` | 各场景检出率/误报率柱状图 |
+| `data/validation_output/{目录名}_charts/2_逐文件判定.png` | 逐文件运动/呼吸证据帧 |
+| `data/validation_output/{目录名}_charts/3_失效场景.png` | 有人检出率逐位置定位 |
+
+### 可调参数（脚本顶部）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `DATA_DIR` | — | 待验证录音目录（必改） |
+| `PROBE_WAV` | `probe18k.wav` | 探测音文件 |
+| `HW_F_MAX` | `18000` | 硬件频响上限 |
+| `MIN_SYNC_RATIO` | `0.0` | 帧同步门（手机录音时钟漂移时放宽） |
+| `EMPTY_KEYWORD` | `"empty"` | 空车文件名关键词 |
+
+### 环境要求
+
+需要 Python 3.9+（代码使用 `tuple[...]` 等新式类型注解，3.8 会报 `TypeError: 'type' object is not subscriptable`）。依赖 numpy、scipy、matplotlib。
+
+### 批次记录（`analysis/`）
+
+`analysis/` 目录保存各批次的可复现脚本与说明（`README.md`），对应已完成的实采验证：`1209_dual`（5 场景）、`1205_probe18k_30gain`（30 dB 增益）、`xiaopeng/1203`（双扬声器同频）。原始录音不入库，结果图见 `data/figs/`、`data/figs_1205/`、`data/validation_output/`。
