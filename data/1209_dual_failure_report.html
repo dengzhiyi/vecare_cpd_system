@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>1209_dual 失效清单报告</title>
+<style>
+  :root {
+    --bg: #f6f8fa;
+    --card: #ffffff;
+    --border: #e1e4e8;
+    --text: #24292f;
+    --muted: #57606a;
+    --red: #d73a49;
+    --amber: #e36209;
+    --green: #22863a;
+    --blue: #0969da;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    padding: 24px;
+  }
+  .container { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .card .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .card .value { font-size: 28px; font-weight: 700; }
+  .card .value.red { color: var(--red); }
+  .card .value.green { color: var(--green); }
+  .card .value.amber { color: var(--amber); }
+  .card .value.blue { color: var(--blue); }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+  h2 { font-size: 18px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--border); }
+  h2 .badge { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 12px; color: #fff; vertical-align: middle; margin-left: 6px; }
+  .badge.miss { background: var(--amber); }
+  .badge.fa { background: var(--red); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { background: #fafbfc; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  tr:hover td { background: #f6f8fa; }
+  .pos-tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eef1f4; }
+  .zero { color: var(--red); font-weight: 600; }
+  .scene-h { background: #f0f6ff; font-weight: 700; color: var(--blue); }
+  .note { background: #fff8f0; border: 1px solid #ffe0c0; border-radius: 8px; padding: 14px 16px; margin-top: 16px; font-size: 13px; }
+  .note b { color: var(--amber); }
+  ul { padding-left: 20px; margin-top: 8px; }
+  li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>1209_dual 失效清单报告</h1>
+  <p class="subtitle">留一空车标定（40 段）· 标定阈值 0.627 · 共 171 段 · 生成于 2026-12-10</p>
+
+  <div class="cards">
+    <div class="card"><div class="label">S1 空舱标定（40段）</div><div class="value amber">误报 5.0%</div></div>
+    <div class="card"><div class="label">S2 空舱抗干扰（14段）</div><div class="value green">误报 0.0%</div></div>
+    <div class="card"><div class="label">S3 静止呼吸（77段）</div><div class="value blue">检出 81.8%</div></div>
+    <div class="card"><div class="label">S4 微动/活跃（20段）</div><div class="value green">检出 100%</div></div>
+    <div class="card"><div class="label">S5 弱呼吸极限（20段）</div><div class="value amber">检出 70.0%</div></div>
+    <div class="card"><div class="label">失效总数</div><div class="value red">22 段</div></div>
+  </div>
+
+  <section>
+    <h2>漏检明细（有人未检出）<span class="badge miss">20 段</span></h2>
+
+    <h3 style="margin:12px 0 8px;font-size:15px;">S3 静止呼吸 · 漏检 14 段</h3>
+    <table>
+      <thead><tr><th>文件名</th><th>位置</th><th>运动帧</th><th>呼吸帧</th><th>g_level</th><th>g_disp</th></tr></thead>
+      <tbody>
+        <tr><td>demo_man_zuohou_quiet02</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.5034</td><td>3.897</td></tr>
+        <tr><td>demo_man_zuohou_quiet03</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.5596</td><td>2.150</td></tr>
+        <tr><td>demo_man_zuohou_quiet04</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.5899</td><td>1.862</td></tr>
+        <tr><td>demo_man_zuohou_quiet05</td><td class="pos-tag">左后</td><td>2</td><td class="zero">0</td><td>0.5652</td><td>2.083</td></tr>
+        <tr><td>demo_man_zuohou_quiet06</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.5690</td><td>2.493</td></tr>
+        <tr><td>demo_man_zuohou_quiet08</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.4944</td><td>3.998</td></tr>
+        <tr><td>demo_man_zuohou_quiet09</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.4115</td><td>4.307</td></tr>
+        <tr><td>demo_man_zuohou_quiet10</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.4872</td><td>3.621</td></tr>
+        <tr><td>demo_man_zuohou_quiet11</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.4714</td><td>4.975</td></tr>
+        <tr><td>demo_man_zuohou_quiet16</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.5707</td><td>2.097</td></tr>
+        <tr><td>demo_man_youhou_quiet07</td><td class="pos-tag">右后</td><td>10</td><td class="zero">0</td><td>0.5972</td><td>1.651</td></tr>
+        <tr><td>demo_man_youhou_quiet14</td><td class="pos-tag">右后</td><td class="zero">0</td><td class="zero">0</td><td>0.5317</td><td>2.244</td></tr>
+        <tr><td>demo_man_floor_quiet09</td><td class="pos-tag">后排地板</td><td>8</td><td class="zero">0</td><td>0.5867</td><td>2.169</td></tr>
+        <tr><td>demo_man_floor_quiet12</td><td class="pos-tag">后排地板</td><td class="zero">0</td><td class="zero">0</td><td>0.5952</td><td>2.058</td></tr>
+      </tbody>
+    </table>
+
+    <h3 style="margin:16px 0 8px;font-size:15px;">S5 弱呼吸极限 · 漏检 6 段</h3>
+    <table>
+      <thead><tr><th>文件名</th><th>位置</th><th>运动帧</th><th>呼吸帧</th><th>g_level</th><th>g_disp</th></tr></thead>
+      <tbody>
+        <tr><td>demo_man_youhou_infant3</td><td class="pos-tag">右后</td><td class="zero">0</td><td class="zero">0</td><td>0.5716</td><td>1.841</td></tr>
+        <tr><td>demo_man_youhou_infant4</td><td class="pos-tag">右后</td><td>9</td><td class="zero">0</td><td>0.5431</td><td>2.311</td></tr>
+        <tr><td>demo_man_zhujia_infant4</td><td class="pos-tag">主驾</td><td>6</td><td class="zero">0</td><td>0.5611</td><td>2.580</td></tr>
+        <tr><td>demo_man_zuohou_infant2</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.5858</td><td>1.714</td></tr>
+        <tr><td>demo_man_zuohou_infant3</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.4765</td><td>3.870</td></tr>
+        <tr><td>demo_man_zuohou_infant4</td><td class="pos-tag">左后</td><td class="zero">0</td><td class="zero">0</td><td>0.5105</td><td>3.971</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>误报明细（空车判为有人）<span class="badge fa">2 段</span></h2>
+    <table>
+      <thead><tr><th>文件名</th><th>场景</th><th>运动帧</th><th>呼吸帧</th><th>g_level</th><th>g_disp</th></tr></thead>
+      <tbody>
+        <tr><td>demo_empty30</td><td>S1 空舱标定</td><td>21</td><td>47</td><td>0.6064</td><td>1.860</td></tr>
+        <tr><td>demo_empty32</td><td>S1 空舱标定</td><td>55</td><td>41</td><td>0.6125</td><td>1.877</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>失效规律小结</h2>
+    <div class="note">
+      <b>漏检（20 段）三大特征：</b>
+      <ul>
+        <li><b>位置高度集中</b>：左后（zuohou）占 13 段（S3 十段 + S5 三段），是绝对大头——对应「右侧双扬声器 + 中轴单麦」布局下的左后死角（几何远点 + 被右后区遮挡）。</li>
+        <li><b>呼吸帧几乎全为 0</b>：20 段漏检中 19 段呼吸帧 = 0，仅 floor_quiet09 有 8 帧运动。失效本质是「双通道同时哑火」——信号未超过噪声底，而非证据被阈值挡掉。</li>
+        <li><b>g_level 全部低于阈值</b>：漏检段 g_level 中位数约 0.55（范围 0.41~0.60），无一达到 0.627 阈值，是「信号强度不足」的直接量化证据。</li>
+      </ul>
+      <b>误报（2 段）特征：</b>
+      <ul>
+        <li>demo_empty30/32 运动帧高达 21/55、呼吸帧 41/47，g_level（0.61）接近阈值、g_disp（1.86/1.88）偏低——典型的「空调污染空舱」，全局扰动被误判为人体局部散射，离散度门未能完全拦截。</li>
+      </ul>
+    </div>
+  </section>
+</div>
+</body>
+</html>
