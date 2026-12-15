@@ -1,0 +1,147 @@
+# 关闭载波离散度门后的完整检测判据说明
+
+> 本文档解释 `use_dispersion_gate = False` 时，VeCare CPD 检测器从「原始 CSI」到「最终存在判定」的**完整判据链**，以及与默认行为（`use_dispersion_gate = True`）的差异。
+>
+> 相关代码：`core/detector.py`（判定状态机）、`core/calibration.py`（标定与选点）、`core/config.py`（参数）。
+
+---
+
+## 1. 一句话结论
+
+关闭离散度门后，**运动证据只由逐载波归一化增益 ḡ（`g_level`）主判据决定**，不再要求 `g_dispersion`（载波离散度）超过下界；作为补偿，标定自动选点会把 ḡ 阈值从 `med+1.25` 收紧到 `med+1.6`，用更严格的幅度门替代离散度门的防误报作用。
+
+**设置方式**：
+
+```python
+from core.config import DetectorConfig
+cfg = DetectorConfig(use_dispersion_gate=False)   # 默认 True
+```
+
+---
+
+## 2. 为什么要关离散度门（背景）
+
+`g_dispersion = p90(ḡ) / median(ḡ)`，度量的是「逐载波调制增益的频率选择性」。设计初衷（论文思想）：
+
+- **人体是局部散射体**，只调制一部分子载波 → 离散度高（远离 1）；
+- **空车全局扰动**（空调气流、关门振动）几乎均匀调制所有子载波 → 离散度低（接近 1）。
+
+因此原判据用「离散度 > 下界」来否决空车扰动。
+
+**问题**：在前门扬声器布置下，**主驾离扬声器太近**。强直达声压让所有子载波「同步地」剧烈变化（子载波间一致性反而很高），导致主驾的 `g_dispersion` 系统性偏低（front_dual 实测中位 1.098，低于标定下界 1.349），从而被离散度门**误杀**——即使主驾的 `g_level` 全场最强（中位 0.929）。
+
+实测证据（front_dual，173 段）：
+
+| 位置 | g_level 中位 | g_dispersion 中位 |
+|---|---|---|
+| 主驾 | 0.929（最高） | 1.098（最低，被门挡） |
+| 空车 | — | 1.434 |
+
+主驾 242~324 帧通过 `g_level` 门，但过离散度门后只剩 1~19 帧（被卡掉 92%~99%）。
+
+---
+
+## 3. 关闭离散度门后的完整判据链
+
+判定按「帧」推进（判决速率 `DECISION_FS = 10 Hz`，即每 100 ms 一帧），每帧依次经过以下环节：
+
+### 3.1 运动证据（motion_det）
+
+关闭离散度门后，标定给出的 `g_dispersion_threshold = None`（→ 内部为 `-inf`），因此 `disp_ok` 恒成立，运动证据简化为：
+
+```
+motion_det = (not interference) and (g_hit or mod_hit)
+g_hit      = g_level > g_level_threshold          # ḡ 主判据
+mod_hit    = mod_motion > mod_motion_threshold    # 全带 50Hz 调制运动互补（可选）
+```
+
+其中：
+
+- `g_level`：呼吸窗（8 s）上逐载波一阶自相关的**均值**（论文 ḡ，未截断）；
+- `g_level_threshold`：空车标定分布的上侧阈值。关闭离散度门后自动选点收紧为 `med+1.6·MAD`（默认是 `med+1.25·MAD`）；
+- `mod_motion`：全带 50 Hz 调制运动能量（1–5 Hz）互补通道，仅当标定集内部留一能「零额外误报」时才启用；
+- `interference`：脉冲干扰（V 形 ACF）或超物理上限的能量突发，命中则整帧作废。
+
+> 对比默认（`use_dispersion_gate=True`）时，此处 `disp_ok = g_dispersion > g_dispersion_threshold` 且 `g_hit`/`mod_hit` 都要求 `disp_ok` 成立。
+
+### 3.2 呼吸证据（breath_det）
+
+呼吸支路**不受离散度门影响**（离散度门只作用于运动通道），判据链如下：
+
+```
+peak_valid = allow_breath and peak_ok and (confidence >= conf_floor)
+breath_det = peak_valid and (bpm is not None)
+```
+
+其中 `peak_ok` 需**同时**满足：
+
+1. `breath.valid` 为真（呼吸峰存在）；
+2. **空车零分布门**（未动态确认存在时）：呼吸峰的 `height ≥ breath_height_floor`、`prominence ≥ breath_prominence_floor`、`confidence ≥ breath_confidence_floor`，这些下限来自空车分布（`breath_null_quantile`，默认 1.0 即取空车最大值）；
+3. **运动/呼吸比例门**：`g_level ≤ 2 × height`（论文 §4.3，运动远大于峰时不可能呼吸）；
+4. **滞后稳定性**（`breath_require_lag_stability = True`）：相邻窗的呼吸峰 lag 需稳定，噪声尖峰不满足；
+5. `confidence ≥ breath_conf_threshold`（默认 0.50）。
+
+`allow_breath`：只有身体静止（`not motion_det`）时才寻找呼吸；运动期间仅当呼吸峰 lag 与历史一致（`_breath_lag_is_stable`）才接受。
+
+> **注意**：后排漏检的根因就在这里——后排呼吸峰高度整体低于空车分布（front_dual 实测后排呼吸峰 height 无一帧超过空车最大值），被第 2 步「空车零分布门」全部挡掉。这与离散度门无关，关闭离散度门**不改变**后排表现。
+
+### 3.3 逐帧证据合成
+
+```
+evidence = motion_det or breath_det
+if interference: evidence = False          # 脉冲干扰整帧作废（论文 §5）
+```
+
+### 3.4 存在锁存（presence）
+
+在 5 s 滑动证据窗内累积：
+
+```
+min_evidence_samples = max(1, round(5 s × 10 Hz × presence_ratio))   # 默认 15 帧
+presence = True 当且仅当：
+    len(evidence) >= min_evidence_samples        # 样本数下限（≥ 1.5 s）
+    and presence_score >= presence_ratio         # 证据占比 ≥ 30%（默认）
+```
+
+> 样本数下限防止「开机头几帧噪声触发 1/2=50% 就误锁存」。
+
+### 3.5 存在解除（cleared）
+
+已确认存在后，若连续 `clear_timeout_s`（默认 25 s）无证据，则清除存在并恢复安全状态。
+
+---
+
+## 4. 关闭前后的完整对比
+
+| 环节 | 默认（开离散度门） | 关闭离散度门 |
+|---|---|---|
+| `g_dispersion_threshold` | `med-0.25·MAD`（front_dual 实测 1.349） | `None`（内部 `-inf`，门恒通过） |
+| `g_level_threshold`（g_rule） | `med+1.25` | `med+1.6`（自动收紧补偿） |
+| 运动判据 | `g_hit = g_level>阈 AND disp_ok` | `g_hit = g_level>阈`（无离散度约束） |
+| 呼吸判据 | 不变 | 不变 |
+| 存在锁存 | 不变 | 不变 |
+
+**为什么收紧 g_rule**：`select_gbar_operating_point` 的「最灵敏且内部零误报」自动选点机制，在失去离散度门兜底后，会选更保守的 ḡ 阈值来压住内部污染——这是「关离散度门但不让误报失控」的关键。
+
+---
+
+## 5. front_dual 实测效果（173 段）
+
+| 指标 | 开（默认） | 关 |
+|---|---|---|
+| 整体检出率 | 42.6% | **50.0%** |
+| 误报率 | 8.5% | 10.2% |
+| 主驾 | 68%（13/19） | **100%（19/19）** |
+| 副驾 | 87% | 93% |
+| 中后 | 70% | 80% |
+| 左后 / 右后 / 地板 | 24% / 24% / 7% | 不变（物理死角） |
+
+**结论**：关闭离散度门是算法侧目前唯一「真提升」（主驾救回 + 检出 +7.4%），代价仅是误报 +1.7%（仍在 ≤10% 门槛边缘），而非此前「检出换误报」的平移。
+
+---
+
+## 6. 使用注意
+
+1. **误报 10.2% 刚卡门槛**：若要压回 10% 以内，建议清洗标定集中的污染空车（front_dual 的 `demo_empty05/28/37/39`，实测超阈帧 22~83、低离散，属录制时有人碰车/关门的污染样本），或进一步收紧 g_rule。
+2. **后排无效**：关闭离散度门不改变后排（左后/右后/地板）检出，因其漏检根因是呼吸信号低于空车噪声（物理死角），需靠硬件布置（后排近场扬声器）解决。
+3. **适用场景**：近场布置（扬声器贴近某座位）下离散度指标失效时使用；若扬声器远离座位、离散度门能正常区分人/车，建议保持默认（开）。
