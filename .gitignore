@@ -19,3 +19,10 @@ VECAR_ Statistical Acoustic Sensing for Automotive In-Cabin Monitoring.pdf
 # 验证运行日志（临时产物）
 data/validate_1209.log
 data/validation_output/*.log
+data/frd_extract.log
+# WorkBuddy 内部工作数据（记忆日志等，非项目内容）
+.workbuddy/
+# WorkBuddy 会话产物
+*.miora
+# 论文翻译（版权材料，与论文 PDF/全文同类）
+VECARE汽车座舱监测统计声学感知_全文中文翻译.docx

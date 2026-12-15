@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>单扬声器(右前门) 验证分析报告</title>
+<style>
+  :root {
+    --bg: #f6f8fa; --card: #ffffff; --border: #e1e4e8; --text: #24292f; --muted: #57606a;
+    --red: #d73a49; --amber: #e36209; --green: #22863a; --blue: #0969da;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; padding: 24px; }
+  .container { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+  .card .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .card .value { font-size: 24px; font-weight: 700; }
+  .value.red { color: var(--red); } .value.green { color: var(--green); } .value.amber { color: var(--amber); } .value.blue { color: var(--blue); }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+  h2 { font-size: 18px; margin-bottom: 14px; padding-bottom: 8px; border-bottom: 2px solid var(--border); }
+  img { max-width: 100%; border-radius: 8px; border: 1px solid var(--border); margin: 8px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 10px 0; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { background: #fafbfc; font-weight: 600; color: var(--muted); }
+  .note { background: #fff8f0; border: 1px solid #ffe0c0; border-radius: 8px; padding: 14px 16px; margin: 12px 0; font-size: 13px; }
+  .note.red { background: #fdf0f0; border-color: #f5c6c6; }
+  .note.green { background: #f0f8f0; border-color: #c6e5c6; }
+  .note b { color: var(--amber); } .note.red b { color: var(--red); } .note.green b { color: var(--green); }
+  ul { padding-left: 20px; margin-top: 6px; } li { margin-bottom: 6px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eef1f4; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>单扬声器（右前门）验证分析报告</h1>
+  <p class="subtitle">front_right_door_high · probe18k.wav · 留一空车标定 · 87 段 · 2026-12-10</p>
+
+  <div class="cards">
+    <div class="card"><div class="label">S1 空舱标定(14段)</div><div class="value amber">误报 7.1%</div></div>
+    <div class="card"><div class="label">S2 空舱抗干扰(10段)</div><div class="value green">误报 0.0%</div></div>
+    <div class="card"><div class="label">S3 静止呼吸(45段)</div><div class="value red">检出 44.4%</div></div>
+    <div class="card"><div class="label">S4 微动/活跃(18段)</div><div class="value amber">检出 83.3%</div></div>
+    <div class="card"><div class="label">标定阈值</div><div class="value blue">0.845</div></div>
+  </div>
+
+  <section>
+    <h2>核心结论：单扬声器导致后排检测能力严重退化</h2>
+    <p style="font-size:14px;">与之前「右前+右后双扬声器」（1209_dual）对比，单扬声器（仅右前门）的 S3 静止呼吸检出率从 <b>81.8% 暴跌到 44.4%</b>，几乎腰斩。且退化的不是均匀的，而是<b>主驾完好、后排崩溃</b>：</p>
+    <table>
+      <thead><tr><th>位置</th><th>单扬声器(本次)</th><th>双扬声器(1209)</th><th>变化</th></tr></thead>
+      <tbody>
+        <tr><td>主驾</td><td><span class="tag">100%</span></td><td>100%</td><td style="color:var(--green)">持平</td></tr>
+        <tr><td>右后</td><td><span class="tag" style="background:#fde8e8">20%</span></td><td>87%</td><td style="color:var(--red)">-67%</td></tr>
+        <tr><td>左后</td><td><span class="tag" style="background:#fde8e8">13%</span></td><td>38%</td><td style="color:var(--red)">-25%</td></tr>
+      </tbody>
+    </table>
+    <img src="../figs_frd/3_单双扬声器对比.png" alt="单双扬声器对比">
+    <img src="../figs_frd/1_场景汇总.png" alt="场景汇总">
+  </section>
+
+  <section>
+    <h2>根因分析：三个判据维度全部失效</h2>
+    <p style="font-size:14px; margin-bottom:10px;">单扬声器放在右前门后，探测声对后排的覆盖严重不足，导致项目的核心判据在「后排有人 vs 空车」之间<b>完全失去可分性</b>：</p>
+
+    <h3 style="font-size:15px; margin:14px 0 6px;">1. g_level（ḡ 主判据）——后排与空车几乎重叠</h3>
+    <table>
+      <thead><tr><th>类别</th><th>g_level 中位数</th><th>是否 &gt; 阈值 0.845</th></tr></thead>
+      <tbody>
+        <tr><td>主驾（有人）</td><td><b>0.863</b></td><td style="color:var(--green)">14/15 超过 ✅</td></tr>
+        <tr><td>右后（有人）</td><td>0.804</td><td style="color:var(--red)">0/15 超过 ❌</td></tr>
+        <tr><td>左后（有人）</td><td>0.785</td><td style="color:var(--red)">1/15 超过 ❌</td></tr>
+        <tr><td>空车标定集</td><td>0.786</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:13px; color:var(--muted);">后排有人（0.785~0.804）与空车（0.786）几乎一模一样，ḡ 判据彻底失效。</p>
+    <img src="../figs_frd/2_glevel分布.png" alt="g_level分布">
+
+    <h3 style="font-size:15px; margin:14px 0 6px;">2. g_dispersion（载波离散度）——区分度也消失</h3>
+    <p style="font-size:13px;">双扬声器时空车 g_disp 明显偏高（2~6.5，全局均匀调制），单扬声器下空车也降到 1.37，与有人（1.26~1.49）几乎相同。「人体是局部散射体」这个物理特征在单扬声器下不再成立。</p>
+
+    <h3 style="font-size:15px; margin:14px 0 6px;">3. 阈值被污染样本抬高，雪上加霜</h3>
+    <p style="font-size:13px;">空车标定集里 <code>demo_empty01</code>（g_level 0.866，运动帧 123）和 <code>empty_noise10/04</code>（0.825/0.823）三个污染样本把标定阈值抬高到 0.845。这比空车中位数 0.786 高了 0.06，进一步压死后排。</p>
+  </section>
+
+  <section>
+    <h2>提升检测能力的探索（已验证）</h2>
+
+    <div class="note red">
+      <b>结论先行：单纯调阈值无法救回单扬声器的后排检测。</b>
+      下表是「仅用 g_level 单特征、改变阈值」的检出/误报权衡，没有可接受的甜点：
+      <table style="margin-top:8px;">
+        <thead><tr><th>阈值</th><th>有人检出率</th><th>空车误报率</th><th>判定</th></tr></thead>
+        <tbody>
+          <tr><td>0.85</td><td>31.1%</td><td>4.2%</td><td>检出太低</td></tr>
+          <tr><td>0.82</td><td>42.2%</td><td>12.5%</td><td>检出太低</td></tr>
+          <tr><td>0.80</td><td>60.0%</td><td>29.2%</td><td style="color:var(--amber)">误报过高</td></tr>
+          <tr><td>0.78</td><td>71.1%</td><td>66.7%</td><td style="color:var(--red)">不可用</td></tr>
+          <tr><td>0.75</td><td>82.2%</td><td>83.3%</td><td style="color:var(--red)">不可用</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="font-size:15px; margin:14px 0 6px;">真正有效的方法（按性价比排序）</h3>
+    <div class="note green">
+      <b>① 硬件侧：补扬声器（根本解法）</b>
+      <ul>
+        <li>单扬声器覆盖不足是物理层面的，任何算法都补不回来。最贴合论文（VeCare 用「左前+右前」或单扬声器但强调「利用全部多径」）的做法是<b>至少补一只左前门或右后门扬声器</b>，恢复对称覆盖。</li>
+        <li>若只能单扬声器，把位置从「右前门」换到<b>车顶中轴/内后视镜附近</b>（更居中），后排覆盖会明显改善。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <b>② 硬件侧：拉高录音电平 + 固定增益</b>
+      <ul>
+        <li>本批目录名带 <code>high</code>（已提高增益），但空车标定集仍有 3 个污染样本抬高阈值。建议录音时确保 AGC 关闭（脚本里已有 agc_close），并排查 empty01 为何运动帧高达 123（疑似录音瞬间的冲击噪声）。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <b>③ 算法侧：为单扬声器场景单独设计判据（不推荐，但可行）</b>
+      <ul>
+        <li>放弃 g_level 绝对值，改用<b>时域差分/呼吸频段能量</b>：单扬声器下静止呼吸的 g_level 虽低，但呼吸仍是周期性信号，可在 0.2~0.5 Hz 频段直接做能量谱峰检测，绕过 ḡ 判据。</li>
+        <li>但这属于「为退化硬件打补丁」，工程上不如直接修硬件。</li>
+      </ul>
+    </div>
+    <div class="note red">
+      <b>④ 数据侧：补录 S5 弱呼吸 + 增加重复</b>
+      <ul>
+        <li>本批 <code>man_infant</code> 目录是空的（未录 S5），且有人组每个位置只录了 6~15 段，样本量偏少，结论稳健性有限。若要严谨对比，建议补齐 S5 并增加重复次数。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>逐文件判定明细</h2>
+    <img src="../figs_frd/4_逐文件判定.png" alt="逐文件判定">
+  </section>
+</div>
+</body>
+</html>

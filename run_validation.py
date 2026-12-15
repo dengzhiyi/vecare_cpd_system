@@ -28,7 +28,7 @@ from collections import defaultdict
 # ============================================================
 # ★★★ 改这里：待验证的录音目录 ★★★
 # ============================================================
-DATA_DIR = Path(r"F:\chengxu\body_detect\recordings\1205\probe18k")
+DATA_DIR = Path(r"F:\chengxu\body_detect\recordings\front_dual")
 
 # ============================================================
 # 可选配置（一般不用改）
@@ -69,13 +69,13 @@ def scan_wavs(data_dir: Path):
 
 
 def infer_position(name: str) -> str:
-    """从文件名推断位置（主驾/副驾/左后/右后/地板/其他）。"""
-    m = re.search(r"(zhujia|fujia|zuohou|youhou|floor)", name, re.I)
+    """从文件名推断位置（主驾/副驾/左后/右后/中后/地板/其他）。"""
+    m = re.search(r"(zhujia|fujia|zuohou|youhou|zhonghou|floor)", name, re.I)
     if not m:
         return "unknown"
     pos = m.group(1).lower()
     return {"zhujia": "主驾", "fujia": "副驾", "zuohou": "左后",
-            "youhou": "右后", "floor": "后排地板"}.get(pos, pos)
+            "youhou": "右后", "zhonghou": "中后", "floor": "后排地板"}.get(pos, pos)
 
 
 def infer_scene(name: str) -> str:
