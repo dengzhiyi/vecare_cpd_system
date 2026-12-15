@@ -242,6 +242,10 @@ def select_gbar_operating_point(
     g_rules = tuple(cfg.calib_small_set_g_rules) if small else tuple(cfg.calib_g_rules)
     d_rules = (tuple(cfg.calib_small_set_dispersion_rules) if small
                else tuple(cfg.calib_dispersion_rules))
+    # 关闭载波离散度门：只保留「不设离散度门」这一个候选，让运动证据仅由 g_level
+    # （及可选 mod_motion 互补）决定。用于近场布置下离散度指标失效的场景。
+    if not getattr(cfg, "use_dispersion_gate", True):
+        d_rules = ("none",)
     tried = 0
     for g_rule in g_rules:
         for d_rule in d_rules:

@@ -259,6 +259,11 @@ class DetectorConfig:
     calib_small_set_size: int = CALIB_SMALL_SET_SIZE
     calib_g_rules: tuple[str, ...] = G_LEVEL_RULES
     calib_dispersion_rules: tuple[str, ...] = G_DISPERSION_RULES
+    # 载波离散度门开关。默认 True（保留原有「人体局部散射 vs 空车全局扰动」的
+    # 离散度否决）；设为 False 时标定强制 dispersion_rule="none"，即关闭离散度门，
+    # 运动证据仅由 g_level（及可选的 mod_motion 互补）决定。用于近场布置
+    # （如主驾靠近前门扬声器）下离散度指标失效、反而误杀强直达信号的场景。
+    use_dispersion_gate: bool = True
     calib_small_set_g_rules: tuple[str, ...] = CALIB_SMALL_SET_G_RULES
     calib_small_set_dispersion_rules: tuple[str, ...] = G_DISPERSION_RULES
     calib_contaminated_divisor: int = CALIB_CONTAMINATED_DIVISOR
