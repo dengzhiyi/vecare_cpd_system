@@ -41,6 +41,78 @@ cfg = DetectorConfig(use_dispersion_gate=False)   # 默认 True
 
 ---
 
+## 2.5 判据的公式抽象
+
+下面把「关闭离散度门后」的完整判据用符号公式表达。约定：`g = g_level`（逐载波 ḡ 均值）、`ḡ` 为标定空车分布的 g 值、`δ = g_dispersion`、`τ` 为判决帧时间。
+
+### 2.5.1 标定（留一空车分布 → 门限）
+
+空车标定集 `E`（逐段剔除自身）上，用中位数与中位绝对偏差（MAD）定门限：
+
+$$\hat{g} = \operatorname{median}\{g_i\},\quad \hat\sigma = 1.4826\cdot\operatorname{MAD}\{g_i\}$$
+
+**关闭离散度门时**（自动选点收紧）：
+
+$$g_{\text{th}} = \hat{g} + 1.6\,\hat\sigma,\qquad \delta_{\text{th}} = -\infty$$
+
+> 默认（开离散度门）为 `g_th = ĝ + 1.25 σ̂`、`δ_th = ĝ_δ − 0.25 σ̂_δ`。
+
+### 2.5.2 逐帧运动证据
+
+$$m(t) = \neg I(t)\ \wedge\ \big(g(t) > g_{\text{th}}\ \vee\ \underbrace{M(t) > M_{\text{th}}}_{\text{全带调制（可选）}}\big)$$
+
+其中 `I(t)` 为脉冲干扰/超物理能量突发标志（命中则整帧作废）。关闭离散度门后**不再要求** `δ(t) > δ_th`。
+
+> 默认行为附加条件：`δ(t) > δ_th` 同时作用于 `g` 与 `M` 两个子项。
+
+### 2.5.3 逐帧呼吸证据
+
+呼吸峰需同时满足五重门（与离散度门无关）：
+
+$$b(t) = a(t)\ \wedge\ \underbrace{h(t)\ge h_{\text{floor}}\ \wedge\ p(t)\ge p_{\text{floor}}}_{\text{空车零分布门}}\ \wedge\ \underbrace{g(t)\le 2\,h(t)}_{\text{运动/呼吸比例}}\ \wedge\ \underbrace{\Lambda(t)}_{\text{滞后稳定}}\ \wedge\ \big(c(t)\ge c_{\text{floor}}\big)$$
+
+其中：
+
+- `a(t)`：身体静止（`¬m(t)`）或呼吸滞后与历史一致时才允许；
+- `h(t)` 峰值高度、`p(t)` 突出度、`c(t)` 置信度；
+- `h_floor / p_floor` 来自空车分布 `breath_null_quantile = 1.0`（即空车最大值）；
+- `Λ(t)`：相邻窗呼吸峰 lag 稳定（噪声尖峰不满足）；
+- `c_floor = max(breath_conf_threshold, breath_confidence_floor)`，默认 `breath_conf_threshold = 0.50`。
+
+### 2.5.4 证据合成
+
+$$e(t) = \big(m(t)\ \vee\ b(t)\big)\ \wedge\ \neg I(t)$$
+
+### 2.5.5 存在锁存（presence）
+
+在 5 s 滑动证据窗 `W(t)`（50 帧，`DECISION_FS = 10 Hz`）内：
+
+$$N = \lceil 5 \times 10 \times \rho \rceil = \lceil 50 \times 0.30 \rceil = 15,\qquad P(t) = \frac{1}{|W|}\sum_{t'\in W(t)} e(t')$$
+
+$$\text{presence} = \big(|W(t)|\ge N\big)\ \wedge\ \big(P(t)\ge \rho = 0.30\big)$$
+
+### 2.5.6 存在解除（cleared）
+
+$$\text{cleared}\iff \forall t' \in [t - T_{\text{clear}}, t]:\ e(t') = 0,\qquad T_{\text{clear}} = 25\ \text{s}$$
+
+### 2.5.7 关键参数表
+
+| 符号 | 含义 | 值（关闭离散度门） |
+|---|---|---|
+| `g_th` | ḡ 门限 | `ĝ + 1.6 σ̂`（默认 `+1.25`） |
+| `δ_th` | 离散度门限 | `−∞`（默认 `ĝ_δ − 0.25 σ̂_δ`） |
+| `DECISION_FS` | 判决帧率 | 10 Hz |
+| `evidence_window_s` | 证据窗长 | 5 s |
+| `presence_ratio ρ` | 证据占比门 | 0.30 |
+| `clear_timeout_s` | 存在解除超时 | 25 s |
+| `breath_null_quantile` | 呼吸零分布分位 | 1.0（空车最大值） |
+| `breath_g_over_peak_max` | 运动/呼吸比例上限 | 2.0 |
+| `breath_conf_threshold` | 呼吸置信门 | 0.50 |
+| `breath_min_height` | 呼吸峰高最小门 | 0.10 |
+| `breath_min_prominence` | 呼吸突出度最小门 | 0.05 |
+
+---
+
 ## 3. 关闭离散度门后的完整判据链
 
 判定按「帧」推进（判决速率 `DECISION_FS = 10 Hz`，即每 100 ms 一帧），每帧依次经过以下环节：
