@@ -43,7 +43,41 @@ cfg = DetectorConfig(use_dispersion_gate=False)   # 默认 True
 
 ## 2.5 判据的公式抽象
 
-下面把「关闭离散度门后」的完整判据用符号公式表达。约定：`g = g_level`（逐载波 ḡ 均值）、`ḡ` 为标定空车分布的 g 值、`δ = g_dispersion`、`τ` 为判决帧时间。
+下面把「关闭离散度门后」的完整判据用符号公式表达。
+
+### 2.5.0 符号定义（各字母含义）
+
+| 符号 | 含义 | 对应代码 / 参数 |
+|---|---|---|
+| `t` | 当前判决帧时刻（s） | 逐帧推进，帧率 `DECISION_FS` |
+| `g` / `g(t)` | 逐载波归一化增益 ḡ 的均值（呼吸窗 8 s 上的一阶自相关均值，未截断） | `self.g_level` |
+| `ĝ` | 空车标定集中 `g` 的**中位数** | `median{g_i}` |
+| `σ̂` | 空车标定集中 `g` 的稳健离散度 = 1.4826 × MAD | `_rule_upper` / `_rule_lower` 内的 `mad` |
+| `δ` / `δ(t)` | 载波离散度 = `p90(ḡ) / median(ḡ)`，度量逐载波增益的频率选择性 | `self.g_dispersion` |
+| `ĝ_δ` | 空车标定集中 `δ` 的**中位数** | `median{δ_i}` |
+| `σ̂_δ` | 空车标定集中 `δ` 的 MAD × 1.4826 | 同上 |
+| `g_th` | ḡ 的**上侧**门限（`g > g_th` 判有人） | `g_level_threshold` |
+| `δ_th` | 离散度的**下侧**门限（`δ > δ_th` 才通过） | `g_dispersion_threshold` |
+| `M(t)` | 全带 50 Hz 调制运动能量（1–5 Hz 互补通道） | `self.mod_motion` |
+| `M_th` | 全带调制运动的门限（仅内部留一零误报时启用） | `mod_motion_threshold` |
+| `I(t)` | 脉冲干扰 / 超物理能量突发标志（命中则整帧作废） | `interference` / `implausible_energy` |
+| `m(t)` | 逐帧运动证据（布尔） | `motion_det` |
+| `b(t)` | 逐帧呼吸证据（布尔） | `breath_det` |
+| `e(t)` | 逐帧合成证据（布尔） | `evidence` |
+| `a(t)` | 是否允许寻呼吸：身体静止（`¬m`）或呼吸滞后与历史一致 | `allow_breath` |
+| `h(t)` | 呼吸 ACF 峰的**高度** | `breath["height"]` |
+| `p(t)` | 呼吸 ACF 峰的**突出度**（prominence） | `breath["prominence"]` |
+| `c(t)` | 呼吸峰**置信度** | `breath["confidence"]` |
+| `h_floor` / `p_floor` | 呼吸峰高度/突出度的空车零分布下限（`breath_null_quantile` 分位） | `breath_height_floor` / `breath_prominence_floor` |
+| `c_floor` | 呼吸置信门 = `max(breath_conf_threshold, breath_confidence_floor)` | 默认 0.50 |
+| `Λ(t)` | 呼吸滞后稳定性：相邻窗呼吸峰 lag 一致 | `_breath_lag_is_stable` |
+| `W(t)` | 5 s 滑动证据窗（约 50 帧） | `evidence_window_s = 5.0` |
+| `P(t)` | 证据占比 = 窗内 `e=1` 的比例（presence_score） | `self.presence_score` |
+| `N` | 锁存所需最小证据样本数 = `⌈50 × ρ⌉` = 15 帧 | `min_evidence_samples` |
+| `ρ` | 证据占比门（presence_ratio） | 默认 0.30 |
+| `T_clear` | 存在解除超时（连续无证据时长） | `clear_timeout_s = 25.0` |
+
+> 注：`×1.4826` 是 MAD → 标准差的稳健换算系数（正态假设下 MAD ≈ 0.6745σ，故 σ ≈ 1.4826·MAD）。因此 `k·σ̂` 可读作"k 个稳健标准差"。
 
 ### 2.5.1 标定（留一空车分布 → 门限）
 
