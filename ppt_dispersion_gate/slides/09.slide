@@ -1,0 +1,25 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>05 · 公式抽象（三）：合成与锁存</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 28 }} />
+
+  <Box style={{ gap: 22 }}>
+    <Box style={{ background: '#F8FAFC', borderRadius: 8, padding: 20, gap: 12 }}>
+      <Text style={{ fontSize: 16, color: '#7C3AED', fontWeight: 700 }}>逐帧证据合成 e(t)</Text>
+      <Math latex="e(t) = \big(m(t) \vee b(t)\big) \wedge \neg I(t)" width={340} display={true} color="#0F172A" />
+      <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.5 }}>脉冲干扰帧整帧作废（论文 §5），即使运动或呼吸已触发。</Text>
+    </Box>
+
+    <Box style={{ background: '#F8FAFC', borderRadius: 8, padding: 20, gap: 12 }}>
+      <Text style={{ fontSize: 16, color: '#15803D', fontWeight: 700 }}>存在锁存 presence（5 秒滑动证据窗）</Text>
+      <Math latex="N = \lceil 5 \times 10 \times \rho \rceil = \lceil 50 \times 0.30 \rceil = 15" width={380} display={true} color="#0F172A" />
+      <Math latex="P(t) = \frac{1}{|W|}\sum_{t' \in W(t)} e(t')" width={260} display={true} color="#0F172A" />
+      <Math latex="\text{presence} = \big(|W(t)| \ge N\big) \wedge \big(P(t) \ge \rho = 0.30\big)" width={460} display={true} color="#0F172A" />
+      <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.5 }}>样本数下限 N=15 防止「开机头几帧噪声触发 1/2=50% 就误锁存」。</Text>
+    </Box>
+
+    <Box style={{ background: '#F8FAFC', borderRadius: 8, padding: 20, gap: 12 }}>
+      <Text style={{ fontSize: 16, color: '#B45309', fontWeight: 700 }}>存在解除 cleared</Text>
+      <Math latex="\text{cleared} \iff \forall t' \in [t - T_{clear},\, t]:\ e(t') = 0, \quad T_{clear} = 25\ \text{s}" width={560} display={true} color="#0F172A" />
+    </Box>
+  </Box>
+</Slide>

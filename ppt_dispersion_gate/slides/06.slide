@@ -1,0 +1,30 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>04 · 判据总览：逐帧五环节</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 32 }} />
+
+  <Box style={{ flexDirection: 'row', alignItems: 'stretch', gap: 12 }}>
+    {[
+      ['运动证据', 'm(t)', 'g_level > g_th\n或 全带调制运动\n（无离散度约束）', '#2563EB'],
+      ['呼吸证据', 'b(t)', '五重门：\n零分布 / 比例 / 滞后\n稳定 / 置信度', '#0EA5E9'],
+      ['证据合成', 'e(t)', '(m 或 b)\n且非干扰帧\n干扰整帧作废', '#8B5CF6'],
+      ['存在锁存', 'presence', '5s 窗 ≥15 帧\n且占比 ≥30%', '#16A34A'],
+      ['存在解除', 'cleared', '连续 25s\n无证据即清除', '#D97706'],
+    ].map(([t, sym, d, c]) => (
+      <Box style={{ flex: 1, background: '#F8FAFC', borderRadius: 8, padding: 18, gap: 10, borderTop: '3px solid ' + c }}>
+        <Text style={{ fontSize: 16, color: '#0F172A', fontWeight: 700 }}>{t}</Text>
+        <Text style={{ fontSize: 15, color: '#0F172A', fontWeight: 700, fontFamily: 'Consolas' }}>{sym}</Text>
+        <Text style={{ fontSize: 12, color: '#475569', lineHeight: 1.5, whiteSpace: 'pre-line' }}>{d}</Text>
+      </Box>
+    ))}
+  </Box>
+
+  <Box style={{ marginTop: 28, background: '#F8FAFC', borderRadius: 8, padding: 20, gap: 10 }}>
+    <Text style={{ fontSize: 15, color: '#0F172A', fontWeight: 700 }}>关键说明</Text>
+    <Text style={{ fontSize: 14, color: '#475569', lineHeight: 1.6 }}>
+      判决按帧推进（<span style={{ fontFamily: 'Consolas', fontSize: 13 }}>DECISION_FS = 10 Hz</span>，每 100ms 一帧）。离散度门只作用于「运动」通道，呼吸支路完全不受影响——所以关闭离散度门后，呼吸判据一字不变。
+    </Text>
+    <Text style={{ fontSize: 14, color: '#475569', lineHeight: 1.6 }}>
+      后排漏检的根因在呼吸通道的「空车零分布门」（呼吸峰高度低于空车噪声），与离散度门无关，关闭它不改变后排表现。
+    </Text>
+  </Box>
+</Slide>

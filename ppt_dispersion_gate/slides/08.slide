@@ -1,0 +1,22 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>05 · 公式抽象（二）：运动与呼吸证据</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 28 }} />
+
+  <Box style={{ gap: 22 }}>
+    <Box style={{ background: '#F8FAFC', borderRadius: 8, padding: 20, gap: 12 }}>
+      <Text style={{ fontSize: 16, color: '#2563EB', fontWeight: 700 }}>逐帧运动证据 m(t)</Text>
+      <Math latex="m(t) = \neg I(t) \wedge \big(g(t) > g_{th} \;\vee\; \underbrace{M(t) > M_{th}}_{\text{全带调制(可选)}}\big)" width={640} display={true} color="#0F172A" />
+      <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.5 }}>
+        I(t) 为脉冲干扰 / 超物理能量突发标志（命中整帧作废）。关闭离散度门后<span style={{ fontWeight: 700, color: '#DC2626' }}>不再要求 δ(t) &gt; δ_th</span>。
+      </Text>
+    </Box>
+
+    <Box style={{ background: '#F8FAFC', borderRadius: 8, padding: 20, gap: 12 }}>
+      <Text style={{ fontSize: 16, color: '#0369A1', fontWeight: 700 }}>逐帧呼吸证据 b(t)（五重门，与离散度门无关）</Text>
+      <Math latex="b(t) = a(t) \wedge \underbrace{h \ge h_{f} \wedge p \ge p_{f}}_{\text{空车零分布}} \wedge \underbrace{g \le 2h}_{\text{比例}} \wedge \Lambda(t) \wedge (c \ge c_{f})" width={720} display={true} color="#0F172A" />
+      <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.5 }}>
+        a(t)：身体静止或呼吸滞后与历史一致；h 峰高、p 突出度、c 置信度；h_f / p_f 来自空车分布（breath_null_quantile=1.0 即空车最大值）；Λ(t) 滞后稳定性；c_f 默认 0.50。
+      </Text>
+    </Box>
+  </Box>
+</Slide>

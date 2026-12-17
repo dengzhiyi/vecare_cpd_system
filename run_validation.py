@@ -28,7 +28,7 @@ from collections import defaultdict
 # ============================================================
 # ★★★ 改这里：待验证的录音目录 ★★★
 # ============================================================
-DATA_DIR = Path(r"F:\chengxu\body_detect\recordings\front_dual")
+DATA_DIR = Path(r"F:\chengxu\body_detect\recordings\1217\front_micro_zuohou_youhou_dual")
 
 # ============================================================
 # 可选配置（一般不用改）
@@ -40,8 +40,8 @@ MIN_SYNC_RATIO = 0.0            # 帧同步质检门，0 表示放宽（手机�
 EMPTY_KEYWORD = "empty"         # 空车文件名关键词
 MAN_KEYWORDS = ["man", "youhou", "zuohou", "zhujia", "fujia", "floor",
                 "infant", "quiet", "active", "activate"]  # 有人文件名关键词（可选）
+# OUTPUT_DIR = Path("data/validation_output/with_disp")  # 结果输出目录
 OUTPUT_DIR = Path("data/validation_output")  # 结果输出目录
-
 # ============================================================
 # 以下为脚本逻辑，无需修改
 # ============================================================
@@ -112,7 +112,7 @@ def main():
     # 准备 probe + 载波
     probe = probe_from_wav(str(ROOT / PROBE_WAV), period_samples=PROBE_PERIOD,
                            hw_f_max=HW_F_MAX)
-    cfg = DetectorConfig()
+    cfg = DetectorConfig(use_dispersion_gate=False)
 
     # 合并所有文件，跑官方留一标定验收
     all_files = [str(w) for w in empty + people]

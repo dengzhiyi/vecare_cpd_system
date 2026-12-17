@@ -1,0 +1,27 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>07 · 使用注意</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 28 }} />
+
+  <Box style={{ gap: 20 }}>
+    {[
+      ['误报卡门槛', '#DC2626', '误报 10.2% 刚卡在 ≤10% 门槛。要压回 10% 以内，建议清洗标定集中的污染空车（front_dual 的 demo_empty05/28/37/39，超阈帧 22~83、低离散，属录制时有人碰车/关门的污染样本），或进一步收紧 g_rule。'],
+      ['后排无效', '#B45309', '关闭离散度门不改变后排（左后/右后/地板）检出，因其漏检根因是呼吸信号低于空车噪声（物理死角），需靠硬件布置（后排近场扬声器）解决。'],
+      ['适用场景', '#15803D', '近场布置（扬声器贴近某座位）下离散度指标失效时使用。若扬声器远离座位、离散度门能正常区分人/车，建议保持默认（开）。'],
+    ].map(([t, c, d]) => (
+      <Box style={{ flexDirection: 'row', gap: 20, alignItems: 'flex-start', background: '#F8FAFC', borderRadius: 8, padding: 20 }}>
+        <Box style={{ width: 6, alignSelf: 'stretch', background: c, borderRadius: 3 }} />
+        <Box style={{ flex: 1, gap: 6 }}>
+          <Text style={{ fontSize: 17, color: c, fontWeight: 700 }}>{t}</Text>
+          <Text style={{ fontSize: 14, color: '#475569', lineHeight: 1.6 }}>{d}</Text>
+        </Box>
+      </Box>
+    ))}
+  </Box>
+
+  <Box style={{ marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Text style={{ fontSize: 15, color: '#0F172A', fontWeight: 700 }}>一句话总结：</Text>
+    <Text style={{ fontSize: 15, color: '#475569', lineHeight: 1.5, flex: 1 }}>
+      用更严的 g_level 主判据（med+1.6）替代在近场下会误杀主驾的离散度防伪门，救回主驾且误报可控；后排死角仍需靠硬件布置解决。
+    </Text>
+  </Box>
+</Slide>

@@ -1,0 +1,28 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>07 · 实测效果（front_dual，173 段）</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 24 }} />
+
+  <Table
+    style={{ width: '100%', height: 320 }}
+    defaultTextStyle={{ fontSize: 15, textAlign: 'center', color: '#1E293B' }}
+    defaultCellStyle={{ border: { left: { width: 1, color: '#E2E8F0' }, right: { width: 1, color: '#E2E8F0' }, top: { width: 1, color: '#E2E8F0' }, bottom: { width: 1, color: '#E2E8F0' } } }}
+    cells={[
+      [
+        { text: '指标', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+        { text: '开（默认 med-0.25）', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+        { text: '关（none + med+1.6）', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+      ],
+      [{ text: '整体检出率', textStyle: { bold: true } }, '42.6%', { text: '50.0%', textStyle: { color: '#16A34A', bold: true } }],
+      [{ text: '误报率', textStyle: { bold: true } }, '8.5%', { text: '10.2%', textStyle: { color: '#DC2626', bold: true } }],
+      [{ text: '主驾', textStyle: { bold: true } }, '68%（13/19）', { text: '100%（19/19）', textStyle: { color: '#16A34A', bold: true } }],
+      [{ text: '副驾 / 中后', textStyle: { bold: true } }, '87% / 70%', '93% / 80%'],
+      [{ text: '左后 / 右后 / 地板', textStyle: { bold: true } }, '24% / 24% / 7%', { text: '24% / 24% / 7%（不变）', textStyle: { color: '#64748B' } }],
+    ]}
+  />
+
+  <Box style={{ marginTop: 24, background: '#F0FDF4', borderRadius: 8, padding: 18 }}>
+    <Text style={{ fontSize: 14, color: '#166534', lineHeight: 1.6 }}>
+      <span style={{ fontWeight: 700 }}>结论：</span>关闭离散度门是算法侧目前唯一「真提升」——主驾救回 + 检出 +7.4%，代价仅是误报 +1.7%（仍在 ≤10% 门槛边缘），而非此前「检出换误报」的平移。后排不变，因其漏检根因是呼吸信号低于空车噪声（物理死角）。
+    </Text>
+  </Box>
+</Slide>

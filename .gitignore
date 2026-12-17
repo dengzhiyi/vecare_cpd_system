@@ -26,3 +26,12 @@ data/frd_extract.log
 *.miora
 # 论文翻译（版权材料，与论文 PDF/全文同类）
 VECARE汽车座舱监测统计声学感知_全文中文翻译.docx
+# 排查/调试临时产物
+.slidep/
+data/validation_output/_trim_tmp/
+data/validation_output/*.zip
+data/validation_output/with_disp/
+data/validation_output/empty01_perturbation/
+data/validation_output/correlation_metric/
+# PPT 生成工具缓存
+ppt_dispersion_gate/.cache/

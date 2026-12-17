@@ -1,0 +1,33 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>05 · 公式抽象（一）：标定门限</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 28 }} />
+
+  <Box style={{ gap: 20 }}>
+    <Box style={{ background: '#F8FAFC', borderRadius: 8, padding: 20, gap: 12 }}>
+      <Text style={{ fontSize: 16, color: '#0F172A', fontWeight: 700 }}>稳健统计（留一空车分布 → 中位数 + MAD）</Text>
+      <Math latex="\hat{g} = \mathrm{median}\{g_i\}, \quad \hat{\sigma} = 1.4826 \cdot \mathrm{MAD}\{g_i\}" width={520} display={true} color="#0F172A" />
+      <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.5 }}>
+        ×1.4826 是 MAD → 标准差的稳健换算系数（正态下 MAD ≈ 0.6745σ），因此 k·σ̂ 可读作「k 个稳健标准差」。
+      </Text>
+    </Box>
+
+    <Box style={{ flexDirection: 'row', gap: 24, alignItems: 'stretch' }}>
+      <Box style={{ flex: 1, background: '#F0FDF4', borderRadius: 8, padding: 20, gap: 10, border: '1px solid #BBF7D0' }}>
+        <Text style={{ fontSize: 15, color: '#15803D', fontWeight: 700 }}>关闭离散度门（自动选点收紧）</Text>
+        <Math latex="g_{th} = \hat{g} + 1.6\,\hat{\sigma}" width={220} display={true} color="#15803D" />
+        <Math latex="\delta_{th} = -\infty" width={160} display={true} color="#15803D" />
+      </Box>
+      <Box style={{ flex: 1, background: '#F8FAFC', borderRadius: 8, padding: 20, gap: 10 }}>
+        <Text style={{ fontSize: 15, color: '#475569', fontWeight: 700 }}>默认（开离散度门）</Text>
+        <Math latex="g_{th} = \hat{g} + 1.25\,\hat{\sigma}" width={220} display={true} color="#475569" />
+        <Math latex="\delta_{th} = \hat{g}_\delta - 0.25\,\hat{\sigma}_\delta" width={260} display={true} color="#475569" />
+      </Box>
+    </Box>
+
+    <Box style={{ background: '#EFF6FF', borderRadius: 8, padding: 16 }}>
+      <Text style={{ fontSize: 14, color: '#1D4ED8', lineHeight: 1.55 }}>
+        <span style={{ fontWeight: 700 }}>方向说明：</span>g_th 是「上侧门」（g &gt; g_th 判有人，能量超过背景）；δ_th 是「下侧门」（δ &gt; δ_th 才通过，拦掉离散度塌陷的全局扰动）。一上一下、一主一辅。
+      </Text>
+    </Box>
+  </Box>
+</Slide>

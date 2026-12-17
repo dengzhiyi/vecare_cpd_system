@@ -1,0 +1,43 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>02 · 关键证据：主驾近场误杀</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 24 }} />
+
+  <Table
+    style={{ width: '100%', height: 300 }}
+    defaultTextStyle={{ fontSize: 16, textAlign: 'center', color: '#1E293B' }}
+    defaultCellStyle={{ border: { left: { width: 1, color: '#E2E8F0' }, right: { width: 1, color: '#E2E8F0' }, top: { width: 1, color: '#E2E8F0' }, bottom: { width: 1, color: '#E2E8F0' } } }}
+    cells={[
+      [
+        { text: '位置', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+        { text: 'g_level 中位', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+        { text: 'g_dispersion 中位', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+        { text: '判定', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+      ],
+      [
+        { text: '主驾', textStyle: { bold: true } },
+        { text: '0.929（全场最高）', textStyle: { color: '#16A34A', bold: true } },
+        { text: '1.098（全场最低）', textStyle: { color: '#DC2626', bold: true } },
+        { text: '被离散度门误杀', textStyle: { color: '#DC2626', bold: true } },
+      ],
+      [
+        { text: '空车', cellStyle: { background: { color: '#F8FAFC' } } },
+        { text: '—', cellStyle: { background: { color: '#F8FAFC' } } },
+        { text: '1.434', cellStyle: { background: { color: '#F8FAFC' } } },
+        { text: '标定下界 δ_th = 1.349', cellStyle: { background: { color: '#F8FAFC' } } },
+      ],
+    ]}
+  />
+
+  <Box style={{ marginTop: 28, gap: 16 }}>
+    <Box style={{ background: '#F8FAFC', borderRadius: 8, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Text style={{ fontSize: 14, color: '#475569', lineHeight: 1.6, flex: 1 }}>
+        主驾 242~324 帧通过 g_level 门，但过离散度门后只剩 <span style={{ fontWeight: 700, color: '#DC2626' }}>1~19 帧</span>（被卡掉 92%~99%）。
+      </Text>
+    </Box>
+    <Box style={{ background: '#EFF6FF', borderRadius: 8, padding: 18 }}>
+      <Text style={{ fontSize: 14, color: '#1D4ED8', lineHeight: 1.6 }}>
+        <span style={{ fontWeight: 700 }}>判断：</span>主驾的 g_level 信号完全正常（甚至全场最强），但离散度指标在主驾位置系统性偏低，标定下界 1.349 把主驾的帧几乎全挡了。这不是信号弱，是「离声源太近导致判据失效」。
+      </Text>
+    </Box>
+  </Box>
+</Slide>

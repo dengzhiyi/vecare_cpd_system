@@ -105,14 +105,25 @@ def fig2(results, out_path):
     ax.barh(y, breath, color="#455a64", alpha=0.5)
     ax.set_yticks(y)
     ax.set_yticklabels(names, fontsize=7)
+    # 漏检样本（有人但未检出）：即使证据帧≈0，也用红点圈出，避免条长为零导致肉眼看不见
+    for yi, r in zip(y, items):
+        if (not r["empty"]) and (not r["presence"]):
+            maxv = max(motion[yi], breath[yi])
+            ax.plot(maxv + max(5, 0.06 * max(1, motion[yi] + breath[yi])),
+                    yi, "o", color=C_RED, markersize=6, zorder=5,
+                    markerfacecolor="none", markeredgewidth=1.5)
+            ax.text(maxv + max(11, 0.12 * max(1, motion[yi] + breath[yi])),
+                    yi, "漏检", color=C_RED, fontsize=7, va="center", fontweight="bold")
     ax.set_xlabel("证据帧数（运动=彩色，呼吸=灰色）", fontsize=11)
-    ax.set_title("逐文件判定结果", fontsize=13, fontweight="bold")
+    ax.set_title("逐文件判定结果（红圈=有人·漏检）", fontsize=13, fontweight="bold")
     legend = [
         Patch(color=C_GREEN, label="空车·正确"),
         Patch(color=C_RED, label="空车·误报"),
         Patch(color=C_BLUE, label="有人·检出"),
         Patch(color=C_AMBER, label="有人·漏检"),
         Patch(color="#455a64", alpha=0.5, label="呼吸证据帧"),
+        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor="none",
+                   markeredgecolor=C_RED, markersize=6, label="漏检标记"),
     ]
     ax.legend(handles=legend, loc="lower right", fontsize=9)
     ax.grid(axis="x", alpha=0.2)

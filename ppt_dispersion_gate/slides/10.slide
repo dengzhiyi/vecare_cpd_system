@@ -1,0 +1,28 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>06 · 符号定义表</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 24 }} />
+
+  <Table
+    style={{ width: '100%', height: 520 }}
+    defaultTextStyle={{ fontSize: 13, textAlign: 'center', color: '#1E293B' }}
+    defaultCellStyle={{ border: { left: { width: 1, color: '#E2E8F0' }, right: { width: 1, color: '#E2E8F0' }, top: { width: 1, color: '#E2E8F0' }, bottom: { width: 1, color: '#E2E8F0' } } }}
+    cells={[
+      [
+        { text: '符号', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+        { text: '含义', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+        { text: '对应代码 / 参数', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+      ],
+      [{ text: 'g(t)', textStyle: { fontFamily: 'Consolas' } }, '逐载波归一化增益 ḡ 均值', 'self.g_level'],
+      [{ text: 'ĝ / σ̂', textStyle: { fontFamily: 'Consolas' } }, '空车 g 的中位数 / MAD×1.4826', 'median / mad'],
+      [{ text: 'δ(t)', textStyle: { fontFamily: 'Consolas' } }, '载波离散度 = p90(ḡ)/median(ḡ)', 'self.g_dispersion'],
+      [{ text: 'g_th / δ_th', textStyle: { fontFamily: 'Consolas' } }, 'ḡ 上侧门 / 离散度下侧门', 'g_level_threshold / g_dispersion_threshold'],
+      [{ text: 'M(t)', textStyle: { fontFamily: 'Consolas' } }, '全带 50Hz 调制运动能量', 'self.mod_motion'],
+      [{ text: 'I(t)', textStyle: { fontFamily: 'Consolas' } }, '脉冲干扰/超物理能量突发', 'interference / implausible_energy'],
+      [{ text: 'h / p / c', textStyle: { fontFamily: 'Consolas' } }, '呼吸峰 高度/突出度/置信度', 'breath[height/prominence/confidence]'],
+      [{ text: 'Λ(t)', textStyle: { fontFamily: 'Consolas' } }, '呼吸滞后稳定性', '_breath_lag_is_stable'],
+      [{ text: 'W(t) / P(t)', textStyle: { fontFamily: 'Consolas' } }, '5s 证据窗 / 证据占比', 'evidence_window_s / presence_score'],
+      [{ text: 'N / ρ', textStyle: { fontFamily: 'Consolas' } }, '最小证据样本数(15) / 占比门(0.30)', 'min_evidence_samples / presence_ratio'],
+      [{ text: 'T_clear', textStyle: { fontFamily: 'Consolas' } }, '存在解除超时 25s', 'clear_timeout_s'],
+    ]}
+  />
+</Slide>

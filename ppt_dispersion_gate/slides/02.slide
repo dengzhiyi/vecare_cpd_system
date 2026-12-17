@@ -1,0 +1,38 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 32, color: '#0F172A', fontWeight: 700 }}>目录</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 16, marginBottom: 40 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 40 }}>
+    <Box style={{ flex: 1, gap: 28 }}>
+      {[
+        ['01', '背景与问题', '离散度门的设计初衷，以及近场布置下为何误杀主驾'],
+        ['02', '关键证据', 'front_dual 实测：主驾 g_level 最强却离散度最低'],
+        ['03', '开关设置', 'use_dispersion_gate=False 的用法与自动补偿机制'],
+      ].map(([n, t, d]) => (
+        <Box style={{ flexDirection: 'row', gap: 20, alignItems: 'flex-start' }}>
+          <Text style={{ fontSize: 28, color: '#2563EB', fontWeight: 700, width: 56 }}>{n}</Text>
+          <Box style={{ flex: 1 }}>
+            <Text style={{ fontSize: 20, color: '#0F172A', fontWeight: 700 }}>{t}</Text>
+            <Text style={{ fontSize: 14, color: '#64748B', lineHeight: 1.5, marginTop: 4 }}>{d}</Text>
+          </Box>
+        </Box>
+      ))}
+    </Box>
+    <Box style={{ flex: 1, gap: 28 }}>
+      {[
+        ['04', '判据总览', '逐帧五环节：运动 → 呼吸 → 合成 → 锁存 → 解除'],
+        ['05', '公式抽象', '标定门限、双通道证据、锁存的符号表达'],
+        ['06', '符号定义表', '每个符号的含义与对应代码字段'],
+        ['07', '实测效果与注意', '检出/误报对比，以及适用边界'],
+      ].map(([n, t, d]) => (
+        <Box style={{ flexDirection: 'row', gap: 20, alignItems: 'flex-start' }}>
+          <Text style={{ fontSize: 28, color: '#2563EB', fontWeight: 700, width: 56 }}>{n}</Text>
+          <Box style={{ flex: 1 }}>
+            <Text style={{ fontSize: 20, color: '#0F172A', fontWeight: 700 }}>{t}</Text>
+            <Text style={{ fontSize: 14, color: '#64748B', lineHeight: 1.5, marginTop: 4 }}>{d}</Text>
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  </Box>
+</Slide>

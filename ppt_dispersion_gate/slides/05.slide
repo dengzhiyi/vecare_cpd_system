@@ -1,0 +1,46 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>03 · 开关设置与自动补偿</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 28 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 32, alignItems: 'stretch' }}>
+    <Box style={{ flex: 1.2, gap: 16 }}>
+      <Text style={{ fontSize: 17, color: '#0F172A', fontWeight: 700 }}>设置方式（默认 True 保留原行为）</Text>
+      <CodeBlock
+        code={`from core.config import DetectorConfig
+
+# 关闭载波离散度门
+cfg = DetectorConfig(use_dispersion_gate=False)`}
+        language='python'
+        width={560}
+        fontSize={15}
+        theme='github-dark'
+      />
+      <Text style={{ fontSize: 13, color: '#64748B', lineHeight: 1.5 }}>
+        开关在标定选点阶段生效（select_gbar_operating_point），不改 detector 判定逻辑，最小侵入、可随时切回。
+      </Text>
+    </Box>
+
+    <Box style={{ flex: 1, gap: 16 }}>
+      <Text style={{ fontSize: 17, color: '#0F172A', fontWeight: 700 }}>关闭后标定的自动变化</Text>
+      <Table
+        style={{ width: '100%', height: 160 }}
+        defaultTextStyle={{ fontSize: 15, textAlign: 'center', color: '#1E293B' }}
+        defaultCellStyle={{ border: { left: { width: 1, color: '#E2E8F0' }, right: { width: 1, color: '#E2E8F0' }, top: { width: 1, color: '#E2E8F0' }, bottom: { width: 1, color: '#E2E8F0' } } }}
+        cells={[
+          [
+            { text: '门限', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+            { text: '默认（开）', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+            { text: '关闭', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#2563EB' } } },
+          ],
+          ['δ_th（离散度门）', 'med−0.25·MAD', { text: 'None（−∞，恒通过）', textStyle: { color: '#DC2626', bold: true } }],
+          ['g_th（ḡ 门限）', 'med+1.25·MAD', { text: 'med+1.6·MAD', textStyle: { color: '#DC2626', bold: true } }],
+        ]}
+      />
+      <Box style={{ background: '#F0FDF4', borderRadius: 8, padding: 16 }}>
+        <Text style={{ fontSize: 13, color: '#166534', lineHeight: 1.55 }}>
+          <span style={{ fontWeight: 700 }}>自动补偿：</span>选点机制失去离散度门兜底后，自动把 g_level 阈值从 med+1.25 收紧到 med+1.6，用更严的幅度门替代离散度门的防误报作用。
+        </Text>
+      </Box>
+    </Box>
+  </Box>
+</Slide>

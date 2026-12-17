@@ -1,0 +1,32 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFFFFF', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Text style={{ fontSize: 30, color: '#0F172A', fontWeight: 700 }}>01 · 背景与问题</Text>
+  <Box style={{ width: 1160, height: 1, background: '#E2E8F0', marginTop: 14, marginBottom: 28 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 32, alignItems: 'stretch' }}>
+    <Box style={{ flex: 1, background: '#F8FAFC', borderRadius: 8, padding: 24, gap: 16 }}>
+      <Text style={{ fontSize: 18, color: '#2563EB', fontWeight: 700 }}>离散度门的设计初衷</Text>
+      <Math latex="\delta = \frac{p90(\bar{g})}{median(\bar{g})}" width={220} display={true} color="#0F172A" />
+      <Text style={{ fontSize: 14, color: '#475569', lineHeight: 1.6 }}>
+        度量逐载波增益的频率选择性。论文假设：人体是局部散射体，只调制部分子载波 → 离散度高；空车全局扰动（空调、关门）均匀调制所有载波 → 离散度接近 1。
+      </Text>
+      <Text style={{ fontSize: 14, color: '#475569', lineHeight: 1.6 }}>
+        因此原判据用「离散度 &gt; 下界」来否决空车扰动：<Text style={{ fontFamily: 'Consolas', fontSize: 13 }}>disp_ok = δ &gt; δ_th</Text>
+      </Text>
+    </Box>
+
+    <Box style={{ flex: 1, background: '#FEF2F2', borderRadius: 8, padding: 24, gap: 16, border: '1px solid #FECACA' }}>
+      <Text style={{ fontSize: 18, color: '#DC2626', fontWeight: 700 }}>近场布置下的失效</Text>
+      <Text style={{ fontSize: 14, color: '#475569', lineHeight: 1.6 }}>
+        前门扬声器布置下，<span style={{ fontWeight: 700, color: '#DC2626' }}>主驾离扬声器太近</span>。强直达声压让所有子载波「同步地」剧烈变化，子载波间一致性反而很高。
+      </Text>
+      <Text style={{ fontSize: 14, color: '#475569', lineHeight: 1.6 }}>
+        结果：主驾的 δ 系统性偏低，被「下界门」<span style={{ fontWeight: 700, color: '#DC2626' }}>误杀</span>——即使主驾的 g_level 全场最强。
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ background: '#EFF6FF', borderRadius: 8, padding: 18, marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Text style={{ fontSize: 15, color: '#1D4ED8', fontWeight: 700 }}>核心矛盾：</Text>
+    <Text style={{ fontSize: 15, color: '#1E3A8A', lineHeight: 1.5 }}>离散度门本意是「挡空车」，却在近场布置下「连真主驾一起挡掉」——它成了一个碰巧同时砍掉真主驾与污染空车的粗糙一刀。</Text>
+  </Box>
+</Slide>

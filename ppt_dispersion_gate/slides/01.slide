@@ -1,0 +1,20 @@
+<Slide style={{ width: 1280, height: 720, background: '#0B1220', padding: 60, fontFamily: 'Arial', eaFontFamily: 'Microsoft YaHei' }}>
+  <Box style={{ position: 'absolute', top: 0, right: 0, width: 480, height: 480, background: 'linear-gradient(135deg, #2563EB 0%, transparent 70%)', opacity: 0.22 }} />
+  <Box style={{ position: 'absolute', bottom: 0, left: 0, width: 360, height: 360, background: 'linear-gradient(45deg, #0EA5E9 0%, transparent 70%)', opacity: 0.16 }} />
+
+  <Box style={{ flex: 1, justifyContent: 'center' }}>
+    <Text style={{ fontSize: 20, color: '#60A5FA', letterSpacing: 2, fontWeight: 700 }}>VECARE CPD · 技术判据说明</Text>
+    <Text style={{ fontSize: 52, color: '#FFFFFF', fontWeight: 700, lineHeight: 1.25, marginTop: 20 }}>
+      关闭载波离散度门后的
+    </Text>
+    <Text style={{ fontSize: 52, color: '#FFFFFF', fontWeight: 700, lineHeight: 1.25 }}>
+      完整检测判据
+    </Text>
+    <Text style={{ fontSize: 18, color: '#94A3B8', lineHeight: 1.6, marginTop: 28 }}>
+      从原始 CSI 到最终存在判定：运动 / 呼吸双通道、证据合成、存在锁存与解除
+    </Text>
+    <Text style={{ fontSize: 15, color: '#64748B', lineHeight: 1.6, marginTop: 8 }}>
+      含判据公式抽象与符号定义 · 对应代码 core/detector.py · core/calibration.py · core/config.py
+    </Text>
+  </Box>
+</Slide>
