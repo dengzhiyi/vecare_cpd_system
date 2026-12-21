@@ -38,6 +38,15 @@ PROBE_PERIOD = 960              # 探测周期采样数
 HW_F_MAX = 18000                # 硬件频响上限 Hz（18kHz 硬件）
 MIN_SYNC_RATIO = 0.0            # 帧同步质检门，0 表示放宽（手机录音时钟漂移）
 EMPTY_KEYWORD = "empty"         # 空车文件名关键词
+# 标定池排除关键词：将 S2 抗干扰段（含 "noise"）排除出标定池，仅用于盲测误报率；
+# 设为 None 可回退到历史 S1+S2 混合标定口径。
+CALIB_EXCLUDE_KEYWORD = "noise"
+# 前/后麦双优算法开关：开启后启用「S1 迭代离群剔除 + 逐载波白化 Top-8 + 低频敲击自适应门控」
+CALIB_REJECT_OUTLIERS = True
+USE_WHITENED_TOPK = True
+WHITENED_TOPK = 8
+USE_AUDIBLE_KNOCK_GATE = True
+AUDIBLE_KNOCK_MODE = "adaptive"  # "adaptive"（动态抬升门限，不盲目静音）或 "blank"
 MAN_KEYWORDS = ["man", "youhou", "zuohou", "zhujia", "fujia", "floor",
                 "infant", "quiet", "active", "activate"]  # 有人文件名关键词（可选）
 # OUTPUT_DIR = Path("data/validation_output/with_disp")  # 结果输出目录
@@ -112,7 +121,14 @@ def main():
     # 准备 probe + 载波
     probe = probe_from_wav(str(ROOT / PROBE_WAV), period_samples=PROBE_PERIOD,
                            hw_f_max=HW_F_MAX)
-    cfg = DetectorConfig(use_dispersion_gate=False)
+    cfg = DetectorConfig(
+        use_dispersion_gate=False,
+        calib_reject_outliers=CALIB_REJECT_OUTLIERS,
+        use_whitened_topk=USE_WHITENED_TOPK,
+        whitened_topk=WHITENED_TOPK,
+        use_audible_knock_gate=USE_AUDIBLE_KNOCK_GATE,
+        audible_knock_mode=AUDIBLE_KNOCK_MODE,
+    )
 
     # 合并所有文件，跑官方留一标定验收
     all_files = [str(w) for w in empty + people]
@@ -123,6 +139,7 @@ def main():
         probe=probe,
         cfg=cfg,
         empty_keyword=EMPTY_KEYWORD,
+        calib_exclude_keyword=CALIB_EXCLUDE_KEYWORD,
         min_sync_ratio=MIN_SYNC_RATIO,
         verbose=True,
     )

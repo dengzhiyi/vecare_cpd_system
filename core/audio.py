@@ -693,6 +693,32 @@ def band_rms_per_frame(
     return np.sqrt(np.mean(np.abs(rspec[:, mask]) ** 2, axis=1)).astype(np.float64)
 
 
+def audible_rms_per_frame(
+    x: np.ndarray,
+    probe: Probe,
+    starts: np.ndarray,
+    f_lo: float = 50.0,
+    f_hi: float = 4000.0,
+) -> np.ndarray:
+    """计算每帧在低频可听段（默认 50–4000 Hz）的 RMS 能量（50 Hz 序列）。
+
+    与 10.5–16.5 kHz 探测带频域正交，用于监测车外敲击、关门、过车等低频环境突发，
+    驱动检测器的自适应抗噪门限抬升（而非直接盲目静音）。
+    """
+    L, fs = probe.length, probe.fs
+    starts_arr = np.asarray(starts, dtype=int)
+    valid = starts_arr[(starts_arr >= 0) & (starts_arr + L <= x.size)]
+    if valid.size == 0:
+        return np.zeros(0, dtype=np.float64)
+    idx = valid[:, None] + np.arange(L, dtype=int)[None, :]
+    rspec = np.fft.rfft(x[idx], axis=1)
+    freqs = np.fft.rfftfreq(L, 1.0 / fs)
+    mask = (freqs >= f_lo) & (freqs <= f_hi)
+    if not np.any(mask):
+        mask = freqs > 0
+    return (np.sqrt(np.mean(np.abs(rspec[:, mask]) ** 2, axis=1)) / float(L)).astype(np.float64)
+
+
 def csi_amplitude(x: np.ndarray, probe: Probe, carriers: np.ndarray | None = None):
     """便捷封装，返回 ``(|CFR|, frame_times, cfr)``。"""
     cfr, starts = estimate_csi(x, probe, carriers)

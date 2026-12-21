@@ -48,6 +48,9 @@ class SASPipeline:
         self.rms_hist: deque[float] = deque(
             maxlen=int(round(self.cfg.breath_window_s * self.fs))
         )
+        self.aud_hist: deque[float] = deque(
+            maxlen=int(round(self.cfg.breath_window_s * self.fs))
+        )
         self.frame_count = 0
         self.seq = 0
         self.decision_every = max(1, int(round(self.fs / DECISION_FS)))
@@ -81,10 +84,12 @@ class SASPipeline:
         amp: np.ndarray,
         truth: dict | None = None,
         band_rms: float | None = None,
+        audible_rms: float | None = None,
     ) -> dict | None:
         """送入一帧 CSI；每 100 ms 返回一个判决帧。"""
         amp = np.asarray(amp, dtype=np.float64)
         rms_val = float(band_rms) if band_rms is not None else float(np.sqrt(np.mean(amp ** 2)))
+        aud_val = None if audible_rms is None else float(audible_rms)
         if self.n_carriers is None:
             self.n_carriers = int(amp.size)
         # 真实录音可能存在短漏帧或长断档：1–3 帧的短缺口（<= 4.5 周期）线性插值
@@ -95,22 +100,28 @@ class SASPipeline:
             if dt > 4.5 / self.fs:
                 self.hist.clear()
                 self.rms_hist.clear()
+                self.aud_hist.clear()
                 self._calib = []
                 self.frame_count = 0
             elif dt > 1.5 / self.fs and self.hist:
                 missing = max(1, int(round(dt * self.fs)) - 1)
                 prev = self.hist[-1]
                 prev_rms = self.rms_hist[-1] if self.rms_hist else rms_val
+                prev_aud = self.aud_hist[-1] if (self.aud_hist and aud_val is not None) else aud_val
                 for k in range(1, missing + 1):
                     alpha = k / (missing + 1.0)
                     interp_amp = (1.0 - alpha) * prev + alpha * amp
                     self.hist.append(interp_amp)
                     self.rms_hist.append((1.0 - alpha) * prev_rms + alpha * rms_val)
+                    if aud_val is not None and prev_aud is not None:
+                        self.aud_hist.append((1.0 - alpha) * prev_aud + alpha * aud_val)
                     self.frame_count += 1
                     self._maybe_prune(interp_amp)
         self.last_t = float(t)
         self.hist.append(amp)
         self.rms_hist.append(rms_val)
+        if aud_val is not None:
+            self.aud_hist.append(aud_val)
         self.frame_count += 1
         self._maybe_prune(amp)
         if self.frame_count % self.decision_every:
@@ -128,6 +139,20 @@ class SASPipeline:
             A[-motion_n:], A, self.cfg, fs=self.fs,
             band_rms=np.asarray(self.rms_hist, dtype=np.float64),
         )
+        # 若载波被运行时裁剪，将 gains_b 对齐回原始载波维度以便与空车白化基线匹配。
+        raw_gb = features.get("gains_b")
+        if raw_gb is not None:
+            gb_arr = np.asarray(raw_gb, dtype=float)
+            if self.carrier_mask is not None and gb_arr.size != amp.size:
+                full_gb = np.zeros(amp.size, dtype=float)
+                full_gb[self.carrier_mask] = gb_arr
+                gb_arr = full_gb
+            features["gains_b"] = gb_arr.tolist()
+        if self.aud_hist:
+            aud_arr = np.asarray(self.aud_hist, dtype=np.float64)
+            rec_n = max(1, int(round(self.cfg.audible_knock_recent_s * self.fs)))
+            features["audible_rms_window"] = aud_arr
+            features["audible_rms_recent"] = aud_arr[-rec_n:]
         det = self.detector
         snap = det.update(t, features, features["peak"])
 
@@ -151,6 +176,8 @@ class SASPipeline:
                 "coherence_floor": round(float(features["coherence_floor"]), 4),
                 "interference": bool(features["interference"]),
                 "gains": [round(float(g), 4) for g in gains],
+                "gains_b": None if features.get("gains_b") is None
+                else [round(float(g), 5) for g in features["gains_b"]],
                 # 论文 ḡ（未截断）、3 s 快速 ḡ、载波离散度与全带归一化调制能量
                 "g_level": None if features.get("g_level") is None
                 else round(float(features["g_level"]), 5),

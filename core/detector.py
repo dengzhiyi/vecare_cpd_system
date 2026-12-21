@@ -53,6 +53,17 @@ class CPDDetector:
         self.g_dispersion: float = 0.0
         self.mod_motion: float = 0.0
         self.mod_breath: float = 0.0
+        # 逐载波空车白化 Top-K 主判据（可选升级）与低频敲击自适应门控
+        self.whitened_mu: np.ndarray | None = None
+        self.whitened_sigma: np.ndarray | None = None
+        self.whitened_topk_k: int = int(cfg.whitened_topk)
+        self.whitened_topk_threshold: float | None = None
+        self.whitened_topk_mad: float = 0.0
+        self.z_topk: float | None = None
+        self.audible_knock_threshold: float | None = None
+        self.audible_knock_mode: str = str(cfg.audible_knock_mode)
+        self.audible_knock_elevate_sigma: float = float(cfg.audible_knock_elevate_sigma)
+        self.audible_knock_active: bool = False
         # 呼吸支路的空车零分布门
         self.breath_height_floor: float = 0.0
         self.breath_prominence_floor: float = 0.0
@@ -128,6 +139,22 @@ class CPDDetector:
                 self.g_fast_threshold = float(profile["g_fast_threshold"])
             if profile.get("mod_motion_threshold") is not None:
                 self.mod_motion_threshold = float(profile["mod_motion_threshold"])
+        # 逐载波空车白化 Top-K 基线
+        wtk = profile.get("whitened_topk")
+        if wtk is not None and wtk.get("threshold") is not None:
+            self.whitened_mu = np.asarray(wtk["mu"], dtype=np.float64)
+            self.whitened_sigma = np.asarray(wtk["sigma"], dtype=np.float64)
+            self.whitened_topk_k = max(1, int(wtk.get("k", self.cfg.whitened_topk)))
+            self.whitened_topk_threshold = float(wtk["threshold"])
+            self.whitened_topk_mad = float(wtk.get("mad", 0.0))
+        # 低频可听敲击自适应门控基线
+        akg = profile.get("audible_knock_gate")
+        if akg is not None and akg.get("threshold") is not None:
+            self.audible_knock_threshold = float(akg["threshold"])
+            self.audible_knock_mode = str(akg.get("mode", self.cfg.audible_knock_mode))
+            self.audible_knock_elevate_sigma = float(
+                akg.get("elevate_sigma", self.cfg.audible_knock_elevate_sigma)
+            )
         # 呼吸支路的空车零分布门。
         if profile.get("breath_null") is not None:
             null = profile["breath_null"]
@@ -205,6 +232,39 @@ class CPDDetector:
         self.g_dispersion = float(motion.get("g_dispersion", 0.0))
         self.mod_motion = float(motion.get("mod_motion", 0.0))
         self.mod_breath = float(motion.get("mod_breath", 0.0))
+        gains_b = motion.get("gains_b")
+        if (
+            self.whitened_topk_threshold is not None
+            and self.whitened_mu is not None
+            and self.whitened_sigma is not None
+            and gains_b is not None
+        ):
+            gb = np.asarray(gains_b, dtype=np.float64)
+            if gb.size == self.whitened_mu.size and np.all(np.isfinite(gb)):
+                z = (gb - self.whitened_mu) / self.whitened_sigma
+                k = min(self.whitened_topk_k, z.size)
+                self.z_topk = float(np.mean(np.sort(z)[-k:]))
+            else:
+                self.z_topk = None
+        else:
+            self.z_topk = None
+
+        # 低频可听敲击检测：检查近端窗与 8 s 呼吸窗内超过空舱中位底噪门限的突发帧占比
+        self.audible_knock_active = False
+        if self.audible_knock_threshold is not None:
+            aud_win = motion.get("audible_rms_window")
+            aud_rec = motion.get("audible_rms_recent")
+            rec_frac = 0.0
+            win_frac = 0.0
+            if aud_rec is not None and len(aud_rec) > 0:
+                rec_frac = float(np.mean(np.asarray(aud_rec, dtype=np.float64) > self.audible_knock_threshold))
+            if aud_win is not None and len(aud_win) > 0:
+                win_frac = float(np.mean(np.asarray(aud_win, dtype=np.float64) > self.audible_knock_threshold))
+            if (
+                rec_frac >= self.cfg.audible_knock_recent_frac
+                or win_frac >= self.cfg.audible_knock_window_frac
+            ):
+                self.audible_knock_active = True
 
         if self.background_source == "冷启动自适应":
             self._update_background(t, energy, coherence, coherence_floor)
@@ -231,6 +291,7 @@ class CPDDetector:
             if self.g_level_fast is not None and self.g_fast_threshold is not None:
                 motion_det = bool(
                     not interference_now
+                    and not (self.audible_knock_active and self.cfg.use_audible_knock_gate)
                     and self.g_level_fast > self.g_fast_threshold
                     and self.g_dispersion > self.g_dispersion_threshold
                 )
@@ -238,11 +299,21 @@ class CPDDetector:
                 motion_det = False
         elif use_g_rule:
             disp_ok = self.g_dispersion > self.g_dispersion_threshold
-            g_hit = self.g_level > self.g_level_threshold and disp_ok
+            if self.cfg.use_whitened_topk and self.whitened_topk_threshold is not None and self.z_topk is not None:
+                if self.audible_knock_active and self.audible_knock_mode == "blank":
+                    g_hit = False
+                else:
+                    eff_thr = self.whitened_topk_threshold
+                    if self.audible_knock_active and self.audible_knock_mode == "adaptive":
+                        eff_thr = eff_thr + self.audible_knock_elevate_sigma * self.whitened_topk_mad
+                    g_hit = self.z_topk > eff_thr and disp_ok
+            else:
+                g_hit = self.g_level > self.g_level_threshold and disp_ok
             mod_hit = bool(
                 self.mod_motion_threshold is not None
                 and self.mod_motion > self.mod_motion_threshold
                 and disp_ok
+                and not (self.audible_knock_active and self.cfg.use_audible_knock_gate)
             )
             motion_det = bool(not interference_now and (g_hit or mod_hit))
         else:
