@@ -96,6 +96,7 @@ def collect_frame_stats(
     csi_fs: float,
     cfg: DetectorConfig | None = None,
     band_rms: np.ndarray | None = None,
+    audible_rms: np.ndarray | None = None,
 ) -> dict:
     """把一段 CSI 幅度序列跑过流水线，返回逐判决帧的标定统计量。
 
@@ -109,6 +110,7 @@ def collect_frame_stats(
     g_level: list[float] = []
     g_fast: list[float] = []
     g_disp: list[float] = []
+    gains_b_rows: list[list[float]] = []
     mod_motion: list[float] = []
     mod_breath: list[float] = []
     height: list[float] = []
@@ -116,9 +118,11 @@ def collect_frame_stats(
     conf: list[float] = []
     ready: list[bool] = []
     records: list[dict] = []
+    rec_n_aud = max(1, int(round(cfg.audible_knock_recent_s * float(csi_fs))))
     for idx, (t, a) in enumerate(zip(times, amp)):
         br = float(band_rms[idx]) if band_rms is not None and idx < len(band_rms) else None
-        frame = pipe.step(float(t), a, band_rms=br)
+        ar = float(audible_rms[idx]) if audible_rms is not None and idx < len(audible_rms) else None
+        frame = pipe.step(float(t), a, band_rms=br, audible_rms=ar)
         if frame is None:
             continue
         fe = frame["features"]
@@ -126,6 +130,7 @@ def collect_frame_stats(
         coherence.append(float(fe["motion_coherence"]))
         gl = fe.get("g_level")
         gf = fe.get("g_level_fast")
+        gb = fe.get("gains_b")
         if gf is not None:
             g_fast.append(float(gf))
         if gl is not None:
@@ -133,23 +138,31 @@ def collect_frame_stats(
             g_disp.append(float(fe.get("g_dispersion", 0.0)))
             mod_motion.append(float(fe.get("mod_motion", 0.0)))
             mod_breath.append(float(fe.get("mod_breath", 0.0)))
+        if gb is not None:
+            gains_b_rows.append([float(v) for v in gb])
         height.append(float(fe.get("height") or 0.0))
         prom.append(float(fe.get("prominence") or 0.0))
         conf.append(float(fe.get("confidence") or 0.0))
         ready.append(bool(fe.get("breath_ready")))
+        motion_rec = {
+            "energy": float(fe["motion_energy"]),
+            "coherence": float(fe["motion_coherence"]),
+            "coherence_floor": float(fe["coherence_floor"]),
+            "interference": bool(fe["interference"]),
+            "g_level": None if gl is None else float(gl),
+            "g_level_fast": None if gf is None else float(gf),
+            "g_dispersion": float(fe.get("g_dispersion", 0.0)),
+            "gains_b": None if gb is None else [float(v) for v in gb],
+            "mod_motion": float(fe.get("mod_motion", 0.0)),
+            "mod_breath": float(fe.get("mod_breath", 0.0)),
+        }
+        if pipe.aud_hist:
+            aud_arr = np.asarray(pipe.aud_hist, dtype=np.float32)
+            motion_rec["audible_rms_window"] = aud_arr
+            motion_rec["audible_rms_recent"] = aud_arr[-rec_n_aud:]
         records.append({
             "t": float(frame["t"]),
-            "motion": {
-                "energy": float(fe["motion_energy"]),
-                "coherence": float(fe["motion_coherence"]),
-                "coherence_floor": float(fe["coherence_floor"]),
-                "interference": bool(fe["interference"]),
-                "g_level": None if gl is None else float(gl),
-                "g_level_fast": None if gf is None else float(gf),
-                "g_dispersion": float(fe.get("g_dispersion", 0.0)),
-                "mod_motion": float(fe.get("mod_motion", 0.0)),
-                "mod_breath": float(fe.get("mod_breath", 0.0)),
-            },
+            "motion": motion_rec,
             "peak": {
                 "valid": bool(fe.get("bpm_raw") is not None),
                 "bpm": fe.get("bpm_raw"),
@@ -159,12 +172,25 @@ def collect_frame_stats(
                 "lag_s": fe.get("lag_s"),
             },
         })
+    amp_arr = np.asarray(amp, dtype=float)
+    if amp_arr.ndim == 2 and amp_arr.shape[0] >= 2:
+        csi_cv_med = float(np.median(np.std(amp_arr, axis=0) / (np.mean(amp_arr, axis=0) + 1e-12)))
+    else:
+        csi_cv_med = 0.0
+    aud_med = (
+        float(np.median(audible_rms))
+        if audible_rms is not None and np.size(audible_rms) > 0
+        else None
+    )
     return {
         "energy": np.asarray(energy, dtype=float),
         "coherence": np.asarray(coherence, dtype=float),
         "g_level": np.asarray(g_level, dtype=float),
         "g_level_fast": np.asarray(g_fast, dtype=float),
         "g_dispersion": np.asarray(g_disp, dtype=float),
+        "gains_b": np.asarray(gains_b_rows, dtype=float) if gains_b_rows else np.zeros((0, 0), dtype=float),
+        "csi_cv_med": csi_cv_med,
+        "audible_rms_median": aud_med,
         "mod_motion": np.asarray(mod_motion, dtype=float),
         "mod_breath": np.asarray(mod_breath, dtype=float),
         "peak_height": np.asarray(height, dtype=float),
@@ -194,7 +220,10 @@ def load_stats_from_wav(
         max_seconds=max_seconds,
     )
     b_rms = meta.pop("_band_rms", None)
-    stats = collect_frame_stats(amp, times, float(meta["csi_fs"]), cfg, band_rms=b_rms)
+    a_rms = meta.pop("_audible_rms", None)
+    stats = collect_frame_stats(
+        amp, times, float(meta["csi_fs"]), cfg, band_rms=b_rms, audible_rms=a_rms
+    )
     return stats, meta
 
 
@@ -283,6 +312,147 @@ def select_gbar_operating_point(
     }
 
 
+def filter_empty_outliers(
+    calib: list[dict],
+    cfg: DetectorConfig | None = None,
+) -> tuple[list[dict], list[int]]:
+    """纯无监督迭代 MAD 离群空舱剔除（仅看空车标定集内部统计）。
+
+    针对实车标定集中偶发的窄带周期电子干扰（如 demo_empty01）或异常强扰动段，
+    按文件级 g_level p90 与载波时间抖动中位数 csi_cv_med 做迭代离群检验，
+    每次最多剔除最极端 1 段，总剔除比例不超过 ``calib_outlier_max_drop_ratio``。
+    返回 ``(保留后的 calib 列表, 被剔除元素的原始索引列表)``。
+    """
+    cfg = cfg or DetectorConfig()
+    if len(calib) < 5:
+        return list(calib), []
+
+    indexed = list(enumerate(calib))
+    dropped_indices: list[int] = []
+    max_drop = max(1, int(round(len(calib) * float(cfg.calib_outlier_max_drop_ratio))))
+    g_z_thr = float(cfg.calib_outlier_g_z)
+    cv_z_thr = float(cfg.calib_outlier_cv_z)
+
+    for _ in range(4):
+        if len(indexed) < 5 or len(dropped_indices) >= max_drop:
+            break
+        g_vals = np.array([
+            float(np.percentile(c["g_level"], 90)) if np.size(c.get("g_level", [])) else 0.0
+            for _, c in indexed
+        ], dtype=float)
+        cv_vals = np.array([float(c.get("csi_cv_med", 0.0)) for _, c in indexed], dtype=float)
+
+        g_med = float(np.median(g_vals))
+        g_sig = max(1.4826 * float(np.median(np.abs(g_vals - g_med))), 0.01)
+        g_z = (g_vals - g_med) / g_sig
+
+        if np.any(cv_vals > 0):
+            cv_med = float(np.median(cv_vals))
+            cv_sig = max(1.4826 * float(np.median(np.abs(cv_vals - cv_med))), 0.003)
+            cv_z = (cv_vals - cv_med) / cv_sig
+        else:
+            cv_z = np.zeros_like(g_z)
+
+        bad = [i for i in range(len(indexed)) if g_z[i] > g_z_thr or cv_z[i] > cv_z_thr]
+        if not bad:
+            break
+        worst = max(bad, key=lambda i: max(g_z[i] / g_z_thr, cv_z[i] / cv_z_thr))
+        orig_idx, _ = indexed.pop(worst)
+        dropped_indices.append(orig_idx)
+
+    return [c for _, c in indexed], dropped_indices
+
+
+def _whitened_topk_scores(gains_b: np.ndarray, mu: np.ndarray, sigma: np.ndarray, k: int) -> np.ndarray:
+    """给定逐载波空车 (mu, sigma)，计算每帧的 Top-K 白化均值序列。"""
+    if gains_b.ndim != 2 or gains_b.shape[0] == 0 or gains_b.shape[1] != mu.size:
+        return np.zeros(0, dtype=float)
+    z = (gains_b - mu[None, :]) / sigma[None, :]
+    kk = max(1, min(int(k), z.shape[1]))
+    return np.mean(np.sort(z, axis=1)[:, -kk:], axis=1)
+
+
+def select_whitened_topk_operating_point(
+    calib: list[dict],
+    cfg: DetectorConfig | None = None,
+) -> dict | None:
+    """用空车标定集拟合逐载波白化基线，并通过内部留一自动选定 Top-K 门限。
+
+    物理意义：前麦左后近场与后麦前排远场中，有效呼吸调制往往集中在少数敏感子载波，
+    其余载波被直达波锁相或处于噪底。逐载波按空车分布白化后再取 Top-K 均值，
+    可避免有效信号被大量无响应载波稀释，同时自动压低高噪底载波权重。
+    """
+    cfg = cfg or DetectorConfig()
+    valid_items = [
+        c for c in calib
+        if isinstance(c.get("gains_b"), np.ndarray)
+        and c["gains_b"].ndim == 2
+        and c["gains_b"].shape[0] > 0
+        and c["gains_b"].shape[1] >= 2
+    ]
+    if len(valid_items) < 2:
+        return None
+    n_carriers = valid_items[0]["gains_b"].shape[1]
+    valid_items = [c for c in valid_items if c["gains_b"].shape[1] == n_carriers]
+    if len(valid_items) < 2:
+        return None
+
+    k = max(1, min(int(cfg.whitened_topk), n_carriers))
+    sigma_floor = float(cfg.whitened_topk_sigma_floor)
+
+    def _fit_mu_sig(items: list[dict]) -> tuple[np.ndarray, np.ndarray]:
+        mat = np.vstack([c["gains_b"] for c in items])
+        mu = np.median(mat, axis=0)
+        sig = np.maximum(1.4826 * np.median(np.abs(mat - mu[None, :]), axis=0), sigma_floor)
+        return mu, sig
+
+    n = len(valid_items)
+    allowed = n // max(1, int(cfg.calib_contaminated_divisor))
+    limit = float(cfg.calib_frame_fraction_limit)
+    rules = tuple(cfg.whitened_topk_rules) if n >= 5 else ("max",)
+
+    # 预计算内部留一的每文件白化得分，避免重复计算
+    loo_entries: list[tuple[np.ndarray, np.ndarray]] = []
+    for i in range(n):
+        others = [valid_items[j] for j in range(n) if j != i]
+        mu_i, sig_i = _fit_mu_sig(others)
+        other_sc = np.concatenate([_whitened_topk_scores(o["gains_b"], mu_i, sig_i, k) for o in others])
+        held_sc = _whitened_topk_scores(valid_items[i]["gains_b"], mu_i, sig_i, k)
+        loo_entries.append((other_sc, held_sc))
+
+    chosen_rule = rules[-1]
+    chosen_cont = None
+    for rule in rules:
+        cont = 0
+        for other_sc, held_sc in loo_entries:
+            th_i = _rule_upper([other_sc], rule)
+            frac = float((held_sc > th_i).mean()) if held_sc.size else 0.0
+            if frac > limit:
+                cont += 1
+                if cont > allowed:
+                    break
+        if cont <= allowed:
+            chosen_rule = rule
+            chosen_cont = cont
+            break
+
+    mu_all, sig_all = _fit_mu_sig(valid_items)
+    all_sc = np.concatenate([_whitened_topk_scores(c["gains_b"], mu_all, sig_all, k) for c in valid_items])
+    med = float(np.median(all_sc))
+    mad = max(1.4826 * float(np.median(np.abs(all_sc - med))), 0.01)
+    thr = _rule_upper([all_sc], chosen_rule)
+    return {
+        "k": int(k),
+        "rule": chosen_rule,
+        "threshold": float(thr),
+        "median": med,
+        "mad": mad,
+        "internal_contaminated": chosen_cont,
+        "mu": [round(float(v), 6) for v in mu_all],
+        "sigma": [round(float(v), 6) for v in sig_all],
+    }
+
+
 def build_profile_from_stats(
     calib: list[dict],
     cfg: DetectorConfig | None = None,
@@ -293,11 +463,15 @@ def build_profile_from_stats(
 ) -> dict:
     """由多段空车统计量生成基线（可选写盘）。
 
-    与 :func:`_build_profile` 的差别：额外包含 ḡ 主判据阈值与呼吸零分布门。
+    与 :func:`_build_profile` 的差别：额外包含 ḡ 主判据阈值、呼吸零分布门，
+    以及可选的离群空舱剔除、逐载波白化 Top-K 基线与低频敲击自适应门控。
     """
     cfg = cfg or DetectorConfig()
     if not calib:
         raise ValueError("空车标定样本为空")
+    outliers_dropped: list[int] = []
+    if getattr(cfg, "calib_reject_outliers", False):
+        calib, outliers_dropped = filter_empty_outliers(calib, cfg)
     energies = np.concatenate([c["energy"] for c in calib if c["energy"].size])
     coherences = np.concatenate([c["coherence"] for c in calib if c["coherence"].size])
     if energies.size < 20:
@@ -412,6 +586,30 @@ def build_profile_from_stats(
             "prominence": float(max(cfg.breath_min_prominence, np.percentile(ps, q * 100))),
             "confidence": float(max(cfg.breath_conf_threshold, np.percentile(cs, q * 100))),
         }
+
+    if outliers_dropped:
+        profile["calib_outliers_dropped"] = len(outliers_dropped)
+        profile["calib_outlier_indices"] = outliers_dropped
+
+    if getattr(cfg, "use_whitened_topk", False):
+        wtk = select_whitened_topk_operating_point(calib, cfg)
+        if wtk is not None:
+            profile["whitened_topk"] = wtk
+
+    if getattr(cfg, "use_audible_knock_gate", False):
+        aud_meds = [
+            float(c["audible_rms_median"]) for c in calib
+            if c.get("audible_rms_median") is not None and float(c["audible_rms_median"]) > 0
+        ]
+        if aud_meds:
+            aud_base = float(np.median(aud_meds))
+            profile["audible_knock_gate"] = {
+                "baseline_median": aud_base,
+                "threshold": float(aud_base * float(cfg.audible_knock_ratio)),
+                "ratio": float(cfg.audible_knock_ratio),
+                "mode": str(cfg.audible_knock_mode),
+                "elevate_sigma": float(cfg.audible_knock_elevate_sigma),
+            }
 
     if extra:
         profile.update(extra)

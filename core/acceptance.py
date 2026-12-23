@@ -198,7 +198,10 @@ def extract_group_stats(
             excluded.append(f"{name}（时长不足）")
             continue
         b_rms = meta.pop("_band_rms", None)
-        stats = collect_frame_stats(amp, times, float(meta["csi_fs"]), cfg, band_rms=b_rms)
+        a_rms = meta.pop("_audible_rms", None)
+        stats = collect_frame_stats(
+            amp, times, float(meta["csi_fs"]), cfg, band_rms=b_rms, audible_rms=a_rms
+        )
         if stats["frames"] < min_decision_frames:
             if verbose:
                 print(f"  [跳过] {name}: 判决帧 {stats['frames']} < {min_decision_frames}")
@@ -216,6 +219,7 @@ def evaluate_group(
     carriers: np.ndarray | None = None,
     cfg: DetectorConfig | None = None,
     empty_keyword: str = "empty",
+    calib_exclude_keyword: str | None = None,
     min_duration_s: float = 10.0,
     min_sync_ratio: float = 9.0,
     min_decision_frames: int = DEFAULT_MIN_DECISION_FRAMES,
@@ -227,6 +231,8 @@ def evaluate_group(
     ``min_sync_ratio`` 默认沿用 :func:`core.replay.load_csi` 的 9.0 质检门；
     放宽它只用于**评测**（例如喇叭离麦克风较远、匹配质量 6~8 的录音），
     被放宽而纳入的文件会在结果里带上 ``below_sync_gate`` 标记。
+    ``calib_exclude_keyword`` 不为空时（如 ``"noise"``），含该关键词的空车抗干扰录音
+    仍按空车统计误报率，但**不进入标定池**，确保抗干扰集为严格盲测。
     ``stats`` 可直接传入 :func:`extract_group_stats` 的结果以复用特征。
     """
     cfg = cfg or DetectorConfig()
@@ -242,7 +248,10 @@ def evaluate_group(
         stats_by_name, meta_by_name, excluded = stats
     result.excluded = list(excluded)
 
-    empties = [n for n in stats_by_name if empty_keyword in n]
+    empties = [
+        n for n in stats_by_name
+        if empty_keyword in n and (not calib_exclude_keyword or calib_exclude_keyword not in n.lower())
+    ]
     if len(empties) < 2:
         raise ValueError(f"{tag}: 空车录音不足 2 段，无法做留一标定（现有 {len(empties)} 段）")
 
@@ -254,7 +263,18 @@ def evaluate_group(
         )
         verdict = replay_detector(stats["records"], profile, cfg)
         meta = meta_by_name[name]
+        wtk_choice = profile.get("whitened_topk")
         choice = profile.get("gbar_operating_point", {})
+        g_rule_out = (
+            f"zTopK{wtk_choice['k']}:{wtk_choice['rule']}"
+            if (cfg.use_whitened_topk and wtk_choice is not None)
+            else choice.get("g_rule")
+        )
+        g_thr_out = (
+            wtk_choice["threshold"]
+            if (cfg.use_whitened_topk and wtk_choice is not None)
+            else profile.get("g_level_threshold")
+        )
         result.files.append(FileResult(
             name=name,
             path=files[[os.path.basename(f) for f in files].index(name)],
@@ -267,9 +287,9 @@ def evaluate_group(
             carriers_used=int(stats["carriers_used"]),
             sync_ratio=float(meta["sync"]["match_ratio"]),
             sync_strict=float(meta["sync"].get("strict_ratio", 0.0)),
-            g_rule=choice.get("g_rule"),
+            g_rule=g_rule_out,
             dispersion_rule=choice.get("dispersion_rule"),
-            g_level_threshold=profile.get("g_level_threshold"),
+            g_level_threshold=g_thr_out,
             g_dispersion_threshold=profile.get("g_dispersion_threshold"),
             calib_files=len(calib),
             internal_contaminated=choice.get("internal_contaminated"),

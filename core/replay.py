@@ -32,6 +32,7 @@ import numpy as np
 
 from .audio import (
     Probe,
+    audible_rms_per_frame,
     band_rms_per_frame,
     carrier_bins,
     estimate_csi,
@@ -195,6 +196,7 @@ def load_csi(
     amp = np.abs(cfr)
     times = used / float(probe.fs)
     b_rms = band_rms_per_frame(x, probe, used)
+    a_rms = audible_rms_per_frame(x, probe, used)
 
     meta = {
         "path": str(path),
@@ -219,6 +221,7 @@ def load_csi(
         # 交给 run_wav / calibration，在返回给外部调用方之前会被弹出。
         "_carriers": [round(float(f), 1) for f in carriers],
         "_band_rms": b_rms,
+        "_audible_rms": a_rms,
     }
     return amp, times, meta
 
@@ -400,6 +403,7 @@ def check_audio(
     if meta is not None:
         meta.pop("_carriers", None)
         meta.pop("_band_rms", None)
+        meta.pop("_audible_rms", None)
 
     worst = max((c["status"] for c in checks), key=_STATUS_ORDER.__getitem__)
     return {
@@ -447,13 +451,15 @@ def run_wav(
         path, fs=fs, probe=probe, carriers=carriers, hw_f_max=hw_f_max
     )
     b_rms = meta.pop("_band_rms", None)
+    a_rms = meta.pop("_audible_rms", None)
     cfg = cfg or DetectorConfig(sensitivity=sensitivity)
     pipe = SASPipeline(cfg, fs=float(meta["csi_fs"]), background=background)
 
     frames: list[dict] = []
     for idx, (t, a) in enumerate(zip(times, amp)):
         br = float(b_rms[idx]) if b_rms is not None and idx < len(b_rms) else None
-        frame = pipe.step(float(t), a, band_rms=br)
+        ar = float(a_rms[idx]) if a_rms is not None and idx < len(a_rms) else None
+        frame = pipe.step(float(t), a, band_rms=br, audible_rms=ar)
         if frame is not None:
             frames.append(frame)
 

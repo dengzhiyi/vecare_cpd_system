@@ -422,6 +422,7 @@ def compute_features(
     if amp_breath.shape[0] < ready_n:
         return {
             "gains": motion["gains"].astype(float).tolist(),
+            "gains_b": None,
             "g_level": None,
             "g_level_fast": g_level_fast,
             "g_dispersion": motion["g_dispersion"],
@@ -462,6 +463,8 @@ def compute_features(
 
     return {
         "gains": weights.astype(float).tolist(),
+        # 呼吸窗（8 s）上逐载波未截断一阶自相关向量，供逐载波空车白化与 Top-K 稀疏聚合使用。
+        "gains_b": gains_b.astype(float).tolist(),
         # 论文 ḡ：呼吸窗上逐载波一阶自相关的均值（**不**截断到 0）。
         # MRC 权重必须截断（负增益没有物理意义），但运动判据用的 ḡ 不能截断，
         # 否则「一半载波被调制」与「全部载波被调制」会得到同一个数。

@@ -268,6 +268,29 @@ class DetectorConfig:
     calib_small_set_dispersion_rules: tuple[str, ...] = G_DISPERSION_RULES
     calib_contaminated_divisor: int = CALIB_CONTAMINATED_DIVISOR
 
+    # --- 逐载波空车白化 Top-K + 迭代离群剔除 + 低频敲击自适应门控（前/后麦双优升级）---
+    # 默认均保持 False 以兼容历史验收脚本与既有 112 项单元测试；开启后可同时提升
+    # 前麦（近场左后压制）与后麦（远场前排衰落）的静止呼吸检出率，并抑制车外敲击误报。
+    calib_reject_outliers: bool = False
+    calib_outlier_g_z: float = 2.2
+    calib_outlier_cv_z: float = 2.8
+    calib_outlier_max_drop_ratio: float = 0.25
+    use_whitened_topk: bool = False
+    whitened_topk: int = 8
+    whitened_topk_sigma_floor: float = 0.015
+    whitened_topk_rules: tuple[str, ...] = (
+        "med+1.5", "med+1.75", "med+2", "med+2.25", "med+2.5", "med+2.75", "med+3", "med+3.5", "max"
+    )
+    use_audible_knock_gate: bool = False
+    audible_knock_ratio: float = 4.0           # 高于洁净空舱中位可听底噪的倍数（4.0 ≈ +12 dB）
+    audible_knock_recent_s: float = 2.0        # 近端瞬态检查窗长（s）
+    audible_knock_recent_frac: float = 0.08    # 近端窗内可听突发帧占比触发门
+    audible_knock_window_frac: float = 0.03    # 8 s 呼吸窗内可听突发帧占比触发门
+    # "adaptive"：检测到低频敲击/环境突发时动态抬升 zTopK 门限（不盲目静音，防止误捂哭闹/有人叠加敲击）；
+    # "blank"：直接屏蔽该判决帧运动证据（用于极端纯敲击消融对照）。
+    audible_knock_mode: str = "adaptive"
+    audible_knock_elevate_sigma: float = 2.25  # adaptive 模式下动态抬升的 MAD 倍数
+
     def motion_ratio_floor(self) -> float:
         # sensitivity > 1 会提高灵敏度（即降低比值阈值）
         return max(MOTION_RATIO_FLOOR - 0.1, self.motion_energy_ratio / max(0.3, self.sensitivity))
